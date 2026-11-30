@@ -1194,7 +1194,7 @@ export function availableDamages(g, w) {
       apply: async target => { if (onTarget && target?.zone === 'arena') await onTarget(target); if (spec.extra) await spec.extra(g, w, target); } };
   };
   for (const k of g.ownKicks(w))
-    if (g.def(k).abType === 'DÉGÂT' && g.kickCondMet(k) && !k.countered && !k.silenced && DAMAGES[k.id]) out.push(mk(k.id, g.def(k).name, k));
+    if (g.def(k).abType === 'DÉGÂT' && g.kickCondMet(k, g.s.combat.tieKw?.[w]) && !k.countered && !k.silenced && DAMAGES[k.id]) out.push(mk(k.id, g.def(k).name, k));
   const f = g.fighter(w), sd = g.side(w);
   if (f && sd.comboActive && g.def(f).abType === 'DÉGÂT' && DAMAGES[f.id]) out.push(mk(f.id, `${g.def(f).name} — ${g.def(f).sub}`, f));
   const batte = g.hasSupport(w, 'BATTE');

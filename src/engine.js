@@ -540,12 +540,12 @@ export class Game {
   lastKick(pid) { const ks = this.ownKicks(pid); return ks[ks.length - 1] ?? null; }
 
   /** Le combattant remplit la condition de mot-clé du Kick. */
-  kickCondMet(k) {
+  kickCondMet(k, fighterKw = null) {
     const d = this.def(k);
     if (d.kw.includes('BASE')) return true;
     const f = this.fighter(k.owner);
     if (!f) return false;
-    const kw = this.keywords(f);
+    const kw = fighterKw ?? this.keywords(f);
     return d.kw.some(x => kw.includes(x));
   }
   kickActive(k) { return !k.countered && !k.silenced && this.kickCondMet(k); }
@@ -996,6 +996,8 @@ export class Game {
     c.stage = 'Fin du combat';
     await FX.endOfCombatTriggers(this, att);
     await this.window('finCombat', [att, def]);
+    // Tie (3.2): the 2nd damage resolves even if the 1st one flips or removes the fighter, so its keywords are kept
+    if (pa === pb) c.tieKw = Object.fromEntries(winners.map(w => [w, this.keywords(this.fighter(w))]));
     for (const w of winners) await this.damageStep(w, pa === pb);
     await FX.afterDamageTriggers(this, att);
 
