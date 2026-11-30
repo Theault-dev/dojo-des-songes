@@ -31,7 +31,7 @@ async function provoc(g, pid) {
   if (!mine.length || !theirs.length) { g.log("Provoc' impossible.", pid); return; }
   g.p(pid).provocUsed = true;
   const a = await g.chooseCard(pid, 'provocFighter', "Provoc' : votre Perso « Titan »", mine);
-  const b = await g.chooseCard(pid, 'provocTarget', "Provoc' : le Perso adverse", theirs);
+  const b = await g.chooseCard(pid, 'provocTarget', "Provoc' : le Perso adverse", theirs, { ctx: { fighter: a.uid } });
   await g.runCombat(pid, a, b, { provoc: true });
 }
 const provocBlocked = (g, pid) => {

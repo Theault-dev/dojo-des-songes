@@ -28,7 +28,7 @@ export function withoutBlocked(req) {
 }
 
 export class Bot {
-  constructor({ delay = 0 } = {}) { this.delay = delay; this.plan = null; this.quiet = false; }
+  constructor({ delay = 0 } = {}) { this.delay = delay; this.quiet = false; }
 
   /** Raison d'une décision, pour le rapport de diagnostic (hors journal de partie, sans coût si le suivi est coupé). */
   note(g, text) { if (g.traceOn && !this.quiet) g.trace(`  ↳ ${text}`); }
@@ -429,18 +429,16 @@ export class Bot {
   bastonFighter(g, pid, req) {
     const mine = req.options.filter(o => o.card).map(o => o.card);
     const best = this.bestPair(g, pid, mine, g.targetCandidates(pid));
-    this.plan = best;
     if (!(best && best.v > 0.15)) this.note(g, 'passe la Baston (meilleure valeur ≤ 0,15)');
     return best && best.v > 0.15 ? best.f.uid : 'none';
   }
+  /** Best target for the fighter already chosen (`ctx.fighter`), with no memory of a previous Baston. */
   bastonTarget(g, pid, req) {
-    const t = this.plan?.t;
-    return req.options.find(o => o.card === t)?.id ?? maxBy(req.options, o => g.aura(o.card)).id;
+    const f = g.find(req.ctx.fighter);
+    return maxBy(req.options, o => this.evalPair(g, pid, f, o.card).v).id;
   }
   provocFighter(g, pid, req) {
-    const best = this.bestPair(g, pid, req.options.map(o => o.card), g.targetCandidates(pid));
-    this.plan = best;
-    return best.f.uid;
+    return this.bestPair(g, pid, req.options.map(o => o.card), g.targetCandidates(pid)).f.uid;
   }
   provocTarget(g, pid, req) { return this.bastonTarget(g, pid, req); }
   finBaston(g, pid, req) {

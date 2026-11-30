@@ -878,7 +878,7 @@ export class Game {
     if (mine.length && theirs.length) {
       const f = await this.chooseCard(pid, 'bastonFighter', 'Baston : choisissez votre combattant (ou passez)', mine, { optional: true });
       if (f) {
-        const t = await this.chooseCard(pid, 'bastonTarget', 'Choisissez le combattant adverse', this.targetCandidates(pid));
+        const t = await this.chooseCard(pid, 'bastonTarget', 'Choisissez le combattant adverse', this.targetCandidates(pid), { ctx: { fighter: f.uid } });
         await this.runCombat(pid, f, t);
         launched = true;
       } else this.log(`${p.name} passe sa Baston.`, pid);
