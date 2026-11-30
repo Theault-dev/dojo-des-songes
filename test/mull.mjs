@@ -1,7 +1,7 @@
 // Usage : node test/mull.mjs [parties par deck] [nb decks adverses]
 // Compare l'ancien bot (test/bot_old.js) et le nouveau (bot.js) côté J1 : nuit d'entrée de Jerzey, Perso en nuit 1, victoires.
-import { Game } from '../engine.js';
-import { Bot } from '../bot.js';
+import { Game } from '../src/engine.js';
+import { Bot } from '../src/bot.js';
 import { Bot as OldBot } from './bot_old.js';
 import { randomDeck, KWS, J1 } from './decks.mjs';
 

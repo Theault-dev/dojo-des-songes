@@ -1,6 +1,6 @@
 // J1 contre J1 : bot actuel contre bot d'avant correctif de la Baston (côté et premier joueur alternés).
-import { Game } from '../engine.js';
-import { Bot } from '../bot.js';
+import { Game } from '../src/engine.js';
+import { Bot } from '../src/bot.js';
 import { Bot as Prev } from './bot_prev.js';
 import { J1 } from './decks.mjs';
 const N = +process.argv[2] || 400; let wins = 0, ties = 0, asm = [0, 0];
