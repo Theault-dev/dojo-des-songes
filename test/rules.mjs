@@ -1,6 +1,7 @@
 import { Game } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { validateDeck, sharesName, CARDS, DECK_RULES } from '../src/data.js';
+import { LIEU_ACTIONS } from '../src/effects.js';
 import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 
@@ -61,6 +62,24 @@ for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Gr
   await t.runCombat(0, a, b);
   assert.deepEqual(dealt, [first, 'MANDALE_TITAN'], `damage after the fighter was ${moved}`);
   assert.equal(a.zone, 'reserve');
+}
+
+// Puzzle Village, ability 2: « aucun marqueur sur vos Kicks » counts the non-zero continuous markers too (R68)
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const f = [0, 1].map(pid => { const c = { uid: 900 + pid, id: 'MANIAC4', owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {} }; t.p(pid).arena.push(c); return c; });
+  const can = (mine, theirs = [], mark = false) => {
+    const side = (pid, ids, max) => ({ pid, fighter: f[pid].uid, max, turns: ids.length, realPosed: ids.length, effects: [],
+      kicks: ids.map(id => ({ id, owner: pid, zone: 'kicks', markers: [], tmp: {}, base: CARDS[id].force, rang: CARDS[id].rang })) });
+    t.s.combat = { attacker: 0, sides: { 0: side(0, mine, mine.length), 1: side(1, theirs, 3) }, restrict: {}, usedCombat: new Set() };
+    if (mark) t.ownKicks(0)[0].markers.push({ v: 1, src: 0 });
+    return LIEU_ACTIONS.CRANE[1].can(t, 0);
+  };
+  assert(can(['PUNCH', 'MANDALE_TITAN']), 'no marker');
+  assert(!can(['PUNCH', 'MANDALE_TITAN'], [], true), 'posed marker');
+  assert(!can(['LIBERER', 'LIBERER', 'LIBERER']), 'continuous markers');
+  assert(can(['ETALE']), 'a continuous marker at 0 does not count');
+  assert(can(['PUNCH'], ['LIBERER']), 'the opponent\'s markers do not count');
 }
 
 console.log('rules OK', order.join(' '));

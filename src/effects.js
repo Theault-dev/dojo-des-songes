@@ -569,7 +569,7 @@ export const LIEU_ACTIONS = {
   ],
   CRANE: [
     { run: (g, pid) => g.draw(pid, 1) },
-    { can: (g, pid) => g.ownKicks(pid).every(k => !k.markers.length),
+    { can: (g, pid) => g.ownKicks(pid).every(k => !k.markers.length && !g.contMarkers(k).some(m => m.v)),
       blocked: (g, pid) => need(nonBaseKicks(g, pid).length, 'aucun Kick non « Base » posé'),
       run: async (g, pid) => {
         const k = await g.chooseCard(pid, 'boostOwn', 'Kick non « Base » qui reçoit +1', nonBaseKicks(g, pid));
