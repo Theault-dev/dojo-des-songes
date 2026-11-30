@@ -36,6 +36,7 @@ function publicCards(g, o) {
   const out = PUBLIC_ZONES.flatMap(z => g.p(o)[z]);
   const sd = g.s.combat && g.side?.(o);
   if (sd?.kicks) out.push(...sd.kicks);
+  out.push(...[...g.p(o).songe, ...g.p(o).groupe].filter(c => c.seenBy?.includes(1 - o)));
   return out.filter(c => !c.faceDown || c.zone !== 'hidden');
 }
 
@@ -66,19 +67,24 @@ function guessIds(g, o, slots, isPerso, rand) {
   }
 }
 
-/** Shuffles in place: each uid keeps its card, so an option of the decision being searched is the same card in every world. */
-function shuffleCards(cards, rand) {
-  for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+/**
+ * Shuffles in place: each uid keeps its card, so an option of the decision being searched is the same card in every world.
+ * A card seen by `pid` keeps its place.
+ */
+function shuffleCards(cards, pid, rand) {
+  const free = [...cards.keys()].filter(i => !cards[i].seenBy?.includes(pid));
+  for (let n = free.length - 1; n > 0; n--) { const i = free[n], j = free[Math.floor(rand() * (n + 1))]; [cards[i], cards[j]] = [cards[j], cards[i]]; }
 }
 
 /** Remplace l'information cachée au joueur `pid` par un tirage compatible avec ce qu'il sait. */
 export function determinize(g, pid, rand, knowList) {
   const me = g.p(pid), o = 1 - pid, op = g.p(o);
-  shuffleCards(me.songe, rand);
-  shuffleCards(me.groupe, rand);
+  shuffleCards(me.songe, pid, rand);
+  shuffleCards(me.groupe, pid, rand);
   const hidden = g.s.combat && g.side?.(o)?.hidden;
   const handP = op.hand.filter(c => CARDS[c.id].type === 'P'), handO = op.hand.filter(c => CARDS[c.id].type !== 'P');
-  const persos = [...op.groupe, ...handP], others = [...op.songe, ...handO, ...(hidden ? [hidden] : [])];
+  const unseen = c => !c.seenBy?.includes(pid);
+  const persos = [...op.groupe.filter(unseen), ...handP], others = [...op.songe.filter(unseen), ...handO, ...(hidden ? [hidden] : [])];
   if (knowList) { shuffleIds(persos, rand); shuffleIds(others, rand); }
   else { guessIds(g, o, persos, true, rand); guessIds(g, o, others, false, rand); }
   g.rand = mulberry32(Math.floor(rand() * 2 ** 31));

@@ -531,6 +531,7 @@ const lookTop = async (g, pid, n) => {
   const p = g.p(pid);
   const top = p.songe.slice(-n).reverse();
   for (const c of top) {
+    c.seenBy = [...new Set([...c.seenBy ?? [], pid])];
     const ans = await g.chooseOption(pid, 'topBottom', `${g.label(c)} : où la remettre dans votre Songe ?`, [
       { id: 'top', label: 'Au-dessus du Songe (vous la piocherez bientôt)', card: c }, { id: 'bottom', label: 'En dessous du Songe (elle s’éloigne)', card: c }]);
     if (ans === 'bottom') { p.songe.splice(p.songe.indexOf(c), 1); p.songe.unshift(c); }
@@ -594,6 +595,7 @@ export const LIEU_ACTIONS = {
     { blocked: (g, pid) => need(g.p(pid).groupe.length, 'le Groupe est vide'),
       run: async (g, pid) => {
         const p = g.p(pid), top = p.groupe[p.groupe.length - 1];
+        top.seenBy = [pid];
         const ans = await g.chooseOption(pid, 'topBottomGroupe', `1ʳᵉ carte de votre Groupe : ${g.label(top)}. Où la mettre ?`, [
           { id: 'top', label: 'La laisser au-dessus du Groupe (recrutée au prochain Crépuscule)', card: top },
           { id: 'bottom', label: 'La mettre en dessous du Groupe', card: top }]);
@@ -876,6 +878,7 @@ export async function onKickPosed(g, pid, k) {
       const top = g.p(pid).songe[g.p(pid).songe.length - 1];
       if (!top) break;
       const x = g.def(top).force ?? 0;
+      top.seenBy = [0, 1]; // revealed, and it stays on top
       g.log(`${g.pname(pid)} révèle ${g.label(top)} (${x}).`, pid);
       if (x) g.addMarker(k, x, pid);
       break;

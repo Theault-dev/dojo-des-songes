@@ -485,7 +485,7 @@ export class Bot {
         case 'NADINE': { const x = Math.min(3, g.aura(g.fighter(1 - pid))); if (x) k.markers.push({ v: x, src: pid }); break; }
         case 'TRAVAIL': { const x = Math.min(3, g.visibleArena(pid).filter(c => g.hasKw(c, 'KILL STARS')).length); if (x) k.markers.push({ v: x, src: pid }); break; }
         case 'TELLURIQUE': { const x = g.lieuActivated(pid); if (x) k.markers.push({ v: x, src: pid }); break; }
-        case 'VIOLENCE': extra += 1.2; break;
+        case 'VIOLENCE': { const top = g.p(pid).songe.at(-1); extra += top?.seenBy?.includes(pid) ? g.def(top).force ?? 0 : 1.2; break; }
         case 'CROCS': extra += 1.4; break;
         case 'ATT_FOUDROYANTE': extra += Math.min(2, Math.max(0, ...g.ownKicks(1 - pid).map(x => g.kickForce(x)))); break;
         case 'KANINE': extra += 0.6 + (g.ownKicks(1 - pid).length ? 1 : 0); break;

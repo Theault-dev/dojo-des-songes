@@ -330,6 +330,76 @@ TESTS['A7: before the last Kick if Big Nova Bang may still block Isaak'] = async
   assert.equal(await s.turn(), 'act:0');
 };
 
+// ── A8: cards known at a given place of a pile ───────────────
+TESTS['A8 P2 #82: the second Plus de violence ! is worth +0 on a known Soutien'] = () => replay('P2', {
+  async 79(g, pid, req, bot) {
+    const c = req.options.find(o => o.card?.id === 'VIOLENCE').card;
+    assert.ok(bot.kickValue(g, pid, c, { marginOnly: true }) > 3, 'nothing is known yet');
+  },
+  async 82(g, pid, req, bot) {
+    const c = req.options.find(o => o.card?.id === 'VIOLENCE').card;
+    assert.equal(bot.kickValue(g, pid, c, { marginOnly: true }), 2);
+    assert.doesNotMatch(labelOf(req, await bot.ask(g, pid, req)), /violence/);
+  },
+});
+/** Ids at the top of both Songes over many worlds determinized for `pid`. */
+const topsFor = (g, pid, owner, depth = 1, knowList = null) => {
+  const out = new Set();
+  for (let s = 0; s < 40; s++) {
+    const w = { s: structuredClone({ ...g.s, trace: [], log: [] }), p: q => w.s.players[q], side: () => null };
+    determinize(w, pid, mulberry32(s), knowList);
+    out.add(w.p(owner).songe.at(-depth).id);
+  }
+  return out;
+};
+TESTS['A8 P2 #82: both players keep the revealed card on top, nothing else leaks'] = () => replay('P2', {
+  async 82(g) {
+    for (const know of [false, true]) for (const pid of [0, 1]) {
+      assert.deepEqual([...topsFor(g, pid, 1, 1, know)], ['REJOINS'], `seen by ${pid}`);
+      assert.ok(topsFor(g, pid, 1, 2, know).size > 3, `next card, seen by ${pid}`);
+    }
+  },
+});
+const seenGame = () => {
+  const { g, add } = board();
+  g.log = () => {};
+  add(0, 'songe', 'PUNCH', 'DEBOITAGE', 'BOULE_FEU', 'ETALE', 'PIEGE', 'LIBERER', 'MUR_FORCE');
+  add(1, 'songe', 'PUNCH', 'DEBOITAGE', 'BOULE_FEU', 'ETALE', 'PIEGE', 'LIBERER', 'MUR_FORCE');
+  g.p(0).songe.at(-1).seenBy = [0, 1];
+  return g;
+};
+TESTS['A8: the known card is forgotten when drawn, shuffled or moved'] = async () => {
+  let g = seenGame();
+  g.draw(0, 1);
+  assert.ok(!g.p(0).hand[0].seenBy, 'drawn');
+  g.put(g.p(0).hand[0], 'songe', { bottom: true });
+  assert.ok(topsFor(g, 0, 0).size > 3 && !g.p(0).songe[0].seenBy, 'sent back');
+  g = seenGame(); g.shuffle(g.p(0).songe);
+  assert.ok(g.p(0).songe.every(c => !c.seenBy), 'shuffled');
+  g = seenGame(); g.discard(g.p(0).songe.at(-1));
+  assert.ok(!g.p(0).fosse[0].seenBy, 'moved');
+};
+TESTS['A8: cards looked at privately are only known to their owner'] = async () => {
+  const g = seenGame();
+  delete g.p(0).songe.at(-1).seenBy;
+  g.agents = [{ ask: async (_, __, req) => (req.options[0].card.id === 'LIBERER' ? 'bottom' : 'top') }, null];
+  g.p(0).lieuId = 'TEST';
+  const look = Object.values(LIEU_ACTIONS).flat().find(s => /lookTop/.test(String(s.run)));
+  await look.run(g, 0);
+  assert.deepEqual([...topsFor(g, 0, 0)], ['MUR_FORCE'], 'kept on top');
+  assert.equal(g.p(0).songe[0].id, 'LIBERER');
+  assert.deepEqual(g.p(0).songe[0].seenBy, [0], 'put at the bottom: known too');
+  assert.ok(topsFor(g, 1, 0, 1, true).size > 3, 'the opponent does not know');
+};
+TESTS['A8: the top of the Groupe looked at stays known to its owner'] = async () => {
+  const { g, add } = board();
+  g.log = () => {};
+  add(0, 'groupe', 'TORO', 'LOCKI', 'HUAM', 'SABBA');
+  g.agents = [{ ask: async () => 'top' }, null];
+  await LIEU_ACTIONS.PLAINES[2].run(g, 0);
+  assert.deepEqual(g.p(0).groupe.at(-1).seenBy, [0]);
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

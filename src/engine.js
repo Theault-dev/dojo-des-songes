@@ -214,7 +214,11 @@ export class Game {
   }
 
   // ── Mouvements de cartes ──────────────────────────────────
+  /**
+   * `seenBy` (players): this card of a pile was shown, so its place is known until it moves or the pile is shuffled.
+   */
   remove(card) {
+    delete card.seenBy;
     if (card.zone === 'kicks') {
       const sd = this.s.combat?.sides[card.owner];
       if (sd) sd.kicks = sd.kicks.filter(k => k !== card);
@@ -285,6 +289,7 @@ export class Game {
   discard(card) { this.put(card, 'fosse'); }
 
   shuffle(arr) {
+    for (const c of arr) delete c.seenBy;
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(this.rand() * (i + 1));
       [arr[i], arr[j]] = [arr[j], arr[i]];
@@ -299,6 +304,7 @@ export class Game {
     for (let i = 0; i < n; i++) {
       if (!p.songe.length) { this.reshuffle(pid); break; }
       const c = p.songe.pop();
+      delete c.seenBy;
       c.zone = 'hand';
       p.hand.push(c);
       drawn++;
