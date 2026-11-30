@@ -50,6 +50,8 @@ for (const wide of [true, false]) {
     await sleep(10);
   }
   await until(() => w.document.querySelector('.end h2'), 5000, 'écran de fin');
+  w.document.querySelector('.end [data-act=report]')?.click();
+  assert.ok(JSON.parse(w.document.querySelector('#modal #export-text')?.value ?? 'null'), 'rapport depuis l\'écran de fin');
   console.log(`${wide ? 'Grand écran' : 'Petit écran'} : ${n} décisions, « ${w.document.querySelector('.end h2').textContent} », Rapport : ${!!w.document.querySelector('[data-act=report]')}`);
   dom.window.close();
 }

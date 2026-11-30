@@ -20,7 +20,7 @@ Site statique pour jouer à Dreamland TCG contre des bots (Débutant heuristique
 | `art.js` | Images des cartes en IndexedDB (locales) |
 | `ui.js` | Interface, journal, inspecteur, builder, workers Expert, bouton « Rapport » |
 | `index.src.html` | Gabarit HTML + CSS (`/*BUNDLE*/`, `MAT_DATA_URI`) |
-| `build.mjs` | Assemble tout en `dist/index.html` (modules → IIFE, worker Expert en blob) |
+| `build.mjs` | Assemble tout en `dist/index.html` (site public) et `dist-artifact.html` (claude.ai) (modules → IIFE, worker Expert en blob) |
 | `test/replay.mjs`, `test/decks.mjs` | Rejeu d'un rapport de diagnostic ; decks de test (dont J1) |
 
 `assets/mat.webp` (tapis, binaire) n'est pas stocké ici : sans lui, `build.mjs` utilise un aplat (`MAT_COLOR`, défaut `#1b2147`). La version publiée utilise le tapis (image fournie par Théault) ; pour rebâtir à l'identique il faut ce fichier.
@@ -46,7 +46,7 @@ Bouton **Rapport** dans le panneau Journal : copie (ou télécharge) un JSON `{ 
 mkdir dreamland && cd dreamland   # y mettre tous ces fichiers + package.json {"type":"module"}
 node build.mjs                    # → dist/index.html (~1,06 Mo avec le tapis)
 ```
-Puis publier `dist/index.html` avec l'outil Artifact (URL ci-dessus).
+Puis publier `dist-artifact.html` avec l'outil Artifact : claude.ai ajoute lui-même doctype et viewport, `dist/index.html` les contient déjà pour le site public (URL ci-dessus).
 
 ## Points de règles tranchés (voir aussi exceptions-aux-regles.md)
 - **R1** : un contre est une capacité activée, donc contrable à son tour (Locki), dans la limite de « une fois par nuit ». Contré, il n'annule rien mais son coût reste payé. Exception : Ne me déçois pas ! et Sauvé de justesse, déjà contrables à la pose du Kick.

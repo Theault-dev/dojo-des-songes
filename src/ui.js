@@ -1516,7 +1516,7 @@ class UI {
           <div><dt>Dégâts infligés</dt><dd>${s.dmg[0]} — ${s.dmg[1]}</dd></div>
           <div><dt>Contres</dt><dd>${s.counters[0]} — ${s.counters[1]}</dd></div>
         </dl>
-        <div class="buttons">${this.online ? '<button class="btn primary" data-act="menu-now">Retour à l\'accueil</button>' : '<button class="btn primary" data-act="rematch">Rejouer</button><button class="btn ghost" data-act="menu-now">Changer de decks</button>'}</div>
+        <div class="buttons">${this.online ? '<button class="btn primary" data-act="menu-now">Retour à l\'accueil</button>' : '<button class="btn primary" data-act="rematch">Rejouer</button><button class="btn" data-act="report" title="Rapport de diagnostic : partie rejouable + décisions du bot">Rapport</button><button class="btn ghost" data-act="menu-now">Changer de decks</button>'}</div>
       </div>`;
     document.querySelector('.game').appendChild(el);
     if (r.winner === HUMAN) { this.particles.confetti(['#ffb44c', FAM_COLOR[deckFamily(g.p(HUMAN).deck)], '#fff', '#c08bff']); this.sound.play('combo'); }
