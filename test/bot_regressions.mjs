@@ -464,6 +464,21 @@ TESTS['C1: the estimate of an unknown Hand is bounded by its size and the visibl
   assert.equal(est(), new Bot().blindPower(g, t), 'a full Hand changes nothing');
 };
 
+// ── C3: Fan Boy ──────────────────────────────────────────────
+TESTS['C3: Fan Boy watches a Perso whose ability he blocks, and is kept for later without any'] = async () => {
+  const { g, add } = board(5);
+  g.agents = [];
+  const [fan] = add(0, 'arena', 'FANBOY'), [big, locki, sabba] = add(1, 'arena', 'ASMODHEUS', 'LOCKI', 'SABBA');
+  const target = { kind: 'target', min: 1, max: 1, title: 'Perso adverse à surveiller', options: [big, locki, sabba].map(c => ({ id: c.uid, label: c.id, card: c })) };
+  assert.equal(await new Bot().ask(g, 0, target), locki.uid);
+  assert.deepEqual((await kept(g, 0, target)).map(o => o.id), [locki.uid, sabba.uid], 'only useful targets are searched');
+  const crep = { kind: 'crepuscule', min: 1, max: 1, title: '', options: [{ id: 'act:0', label: 'Fan Boy', card: fan }, { id: 'end', label: '' }] };
+  assert.equal(await new Bot().ask(g, 0, crep), 'act:0');
+  g.p(1).arena = [big];
+  assert.equal(await new Bot().ask(g, 0, crep), 'end');
+  assert.ok(!(await kept(g, 0, crep)).some(o => o.card), 'no thinking wasted on it');
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

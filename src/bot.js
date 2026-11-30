@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import { comboSatisfied, NIGHTS } from './engine.js';
 import { sharesName, TEAMS } from './data.js';
+import { PERSO_ACTIONS } from './effects.js';
 
 const SUPPORT_PRIORITY = {
   FOUTEURS: 9, ART_DESTRUCTION: 8, SURVIVRE: 8, DANSE_KILL: 7, INDOMPTABLES: 8, FIESTA: 6, IMPERIAL_VEGA: 4,
@@ -14,6 +15,8 @@ const SUPPORT_PRIORITY = {
 };
 /** Valeur par nuit restante d'une capacité utile dès l'entrée dans l'Arène (pioche, recrutement, recherche). */
 const ENTRY_ABILITY = { JERZEY1: 1.1, SEALVIA1: 1.0, SAVANE2: 0.7, EVE2: 0.7, FELIX: 0.6, DIEU_CHAT: 0.5, NAORA1: 0.5, VULCAIN: 0.6, TERRENCE1: 0.4, JUNG: 0.3 };
+/** Persos that leave or flip themselves outside of PERSO_ACTIONS (counters, Jung): Fan Boy blocks them too. */
+const SELF_MOVE_COUNTERS = new Set(['LOCKI', 'NEIL2', 'RIBA', 'BIBI', 'ELVIS', 'ALANA_HUAM', 'JUNG']);
 /** Écart sous la valeur moyenne du Songe en dessous duquel une carte est remise au mulligan. */
 const MULL_MARGIN = 0.5;
 const sigmoid = x => 1 / (1 + Math.exp(-x));
@@ -324,7 +327,7 @@ export class Bot {
     const s = byCard('SEALVIA1'); if (s) return s.id;
     for (const id of ['JERZEY1', 'DIEU_CHAT', 'FELIX', 'SAVANE2', 'EVE2', 'NAORA1', 'NAORA2', 'ALANA2', 'FANBOY', 'IMPERIAL_VEGA']) {
       const a = byCard(id);
-      if (a) return a.id;
+      if (a && (id !== 'FANBOY' || this.fanboyTargets(g, pid).length)) return a.id;
     }
     const volt = byCard('CITY_VOLT');
     if (volt && g.visibleArena(1 - pid).some(c => g.aura(c) >= 2)) return volt.id;
@@ -361,6 +364,11 @@ export class Bot {
     if (req.options.some(o => o.id === 'support') && this.supportPick(g, pid).length) return 'support';
     if (req.options.some(o => o.id === 'enter') && this.enterPick(g, pid).length) return 'enter';
     return 'end';
+  }
+
+  /** Opposing Persos whose ability Fan Boy really blocks. */
+  fanboyTargets(g, pid) {
+    return g.visibleArena(1 - pid).filter(c => (PERSO_ACTIONS[c.id]?.selfMove || SELF_MOVE_COUNTERS.has(c.id)) && !g.isInciblable(c, pid));
   }
 
   supportPick(g, pid) {
@@ -739,7 +747,8 @@ export class Bot {
     const wasted = o => {
       if (o.id === keep) return false;
       switch (req.kind) {
-        case 'crepuscule': return o.id === 'enter' && !this.enterPick(g, pid).length;
+        case 'crepuscule': return (o.id === 'enter' && !this.enterPick(g, pid).length) || (o.card?.id === 'FANBOY' && !this.fanboyTargets(g, pid).length);
+        case 'target': return req.title === 'Perso adverse à surveiller' && !this.fanboyTargets(g, pid).includes(o.card);
         // A Perso that leaves at once, or sends a better one away (R40)
         case 'teleport': return !!o.card && !req.title.startsWith('Échanger') && g.visibleArena(pid).some(x => x !== o.card && sharesName(g.def(x), g.def(o.card)))
           && this.teleportGain(g, pid, req, o.card) <= 0;
@@ -830,6 +839,10 @@ export class Bot {
       : g.def(c).type === 'P' ? g.aura(c) : SUPPORT_PRIORITY[c.id] ?? 3);
     const theirs = opts.filter(o => o.card.owner !== pid);
     if (theirs.length) {
+      if (req.title === 'Perso adverse à surveiller') {
+        const useful = theirs.filter(o => this.fanboyTargets(g, pid).includes(o.card));
+        if (useful.length) return maxBy(useful, o => val(o.card)).id;
+      }
       if (req.title.startsWith('Nouveau combattant')) {
         const cur = g.fighter(1 - pid);
         const better = theirs.filter(o => g.aura(o.card) > g.aura(cur));
