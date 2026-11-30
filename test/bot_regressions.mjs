@@ -3,9 +3,11 @@
 //   node test/bot_regressions.mjs [filter]
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Game } from '../src/engine.js';
+import { Game, mulberry32 } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { LIEU_ACTIONS } from '../src/effects.js';
+import { determinize } from '../src/expert.js';
+import { CARDS, DECK_RULES } from '../src/data.js';
 
 const load = seed => JSON.parse(fs.readFileSync(new URL(`./fixtures/report-${seed}.json`, import.meta.url), 'utf8'));
 const REPORTS = { P1: load(708723035), P2: load(613853960) };
@@ -172,6 +174,28 @@ TESTS['A4: at the end of the last night a tie-break entry is not refused'] = asy
   const [s] = add(0, 'reserve', 'SABBA');
   assert.equal(await teleport(g, [s]), s.uid);
 };
+
+// ── A5: copies guessed by the Expert ─────────────────────────
+TESTS['A5: guessed cards follow DECK_RULES.maxCopies, Persos included'] = () => replay('P1', {
+  async 149(g) {
+    const { maxCopies } = DECK_RULES, worlds = {};
+    try {
+      for (const max of [maxCopies, 1]) {
+        DECK_RULES.maxCopies = max;
+        worlds[max] = 0;
+        for (let s = 0; s < 60; s++) {
+          const w = { s: structuredClone({ ...g.s, trace: [], log: [] }), p: q => w.s.players[q], side: () => null };
+          determinize(w, 0, mulberry32(s), null);
+          const n = {}; // hidden cards only: what is already visible is not guessed
+          for (const z of ['groupe', 'hand', 'songe']) for (const c of w.p(1)[z]) n[c.id] = (n[c.id] ?? 0) + 1;
+          worlds[max] = Math.max(worlds[max], ...Object.entries(n).filter(([id]) => CARDS[id].type === 'P').map(x => x[1]));
+        }
+      }
+    } finally { DECK_RULES.maxCopies = maxCopies; }
+    assert.ok(worlds[maxCopies] >= 2 && worlds[maxCopies] <= maxCopies, `up to ${worlds[maxCopies]} copies`);
+    assert.equal(worlds[1], 1);
+  },
+});
 
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;

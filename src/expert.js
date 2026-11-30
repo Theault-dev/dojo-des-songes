@@ -8,7 +8,7 @@
 // options), on étend d'une option, et on finit au bot heuristique jusqu'à un horizon de quelques nuits
 // où un modèle estime la probabilité de victoire. L'option la plus visitée est jouée.
 // Pas de triche : seules les cartes visibles du bot restent à leur vraie place.
-import { CARDS } from './data.js';
+import { CARDS, DECK_RULES } from './data.js';
 import { Game, mulberry32 } from './engine.js';
 import { Bot, withoutBlocked } from './bot.js';
 
@@ -50,7 +50,7 @@ function guessIds(g, o, slots, isPerso, rand) {
   const count = new Map();
   for (const id of seen) count.set(id, (count.get(id) ?? 0) + 1);
   const pool = Object.values(CARDS).filter(d => (d.type === 'P') === isPerso);
-  const maxN = 4; // 4 exemplaires maximum par carte, Persos compris
+  const maxN = DECK_RULES.maxCopies;
   const weight = d => {
     const n = count.get(d.id) ?? 0;
     if (n >= maxN) return 0;
