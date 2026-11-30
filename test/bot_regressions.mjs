@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { Game, mulberry32 } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { LIEU_ACTIONS } from '../src/effects.js';
-import { determinize, search, bestOf, optionKey, VALUE_MODEL } from '../src/expert.js';
+import { ExpertBot, determinize, search, bestOf, optionKey, VALUE_MODEL } from '../src/expert.js';
 import { CARDS, DECK_RULES } from '../src/data.js';
 
 const load = seed => JSON.parse(fs.readFileSync(new URL(`./fixtures/report-${seed}.json`, import.meta.url), 'utf8'));
@@ -399,6 +399,29 @@ TESTS['A8: the top of the Groupe looked at stays known to its owner'] = async ()
   await LIEU_ACTIONS.PLAINES[2].run(g, 0);
   assert.deepEqual(g.p(0).groupe.at(-1).seenBy, [0]);
 };
+
+// ── B1: search statistics in the diagnostic report ───────────
+TESTS['B1 P2 #15: the trace gives tier, total and n, w/n per option, even when the heuristic is confirmed'] = () => replay('P2', {
+  async 15(g, pid, req) {
+    const ask = async (stats, traceOn) => {
+      const lines = [];
+      const spy = Object.assign(Object.create(g), { traceOn, trace: t => lines.push(t) });
+      const pick = await new ExpertBot({ runner: async () => stats }).ask(spy, pid, req);
+      return { pick, lines };
+    };
+    const heur = await new Bot().ask(g, pid, req), other = req.options.find(o => o.id === 'pass');
+    const st = (id, n, w) => ({ id, ids: [id], n, w });
+    const confirmed = await ask([st(heur, 6, 3), st('pass', 1, 1), st(heur, 3, 3)], true); // two workers
+    const line = confirmed.lines.find(l => l.includes('sims'));
+    assert.equal(confirmed.pick, heur);
+    assert.ok(line.includes(`Expert kick, 10 sims : ${labelOf(req, heur)} n9 66.7 % | ${other.label} n1 100.0 %`), line);
+    assert.ok(!confirmed.lines.some(l => l.includes('au lieu de')));
+    const changed = await ask([st(heur, 1, 0), st('pass', 9, 9)], true);
+    assert.ok(changed.lines.some(l => l.includes('au lieu de')) && changed.lines.some(l => l.includes('10 sims')));
+    assert.ok((await ask([], true)).lines.some(l => l.includes('0 sims')), 'a failed search is visible');
+    assert.deepEqual((await ask([st(heur, 6, 3)], false)).lines, []);
+  },
+});
 
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;

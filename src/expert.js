@@ -201,11 +201,16 @@ export async function search({ cfg, answers, pid, kind, budgetMs, maxSims = Infi
   return { stats: [...root.groups ?? []].map(([k, ids]) => { const e = root.edges.get(k); return { id: ids[0], ids, n: e.n, w: e.w }; }), sims };
 }
 
-/** Choix final : l'option la plus visitée (statistiques éventuellement fusionnées). `fallback` départage, et sert de copie si c'est la même option. */
-export function bestOf(stats, fallback) {
+/** Statistics of all the workers, one entry per root option. */
+function mergeStats(stats) {
   const merged = new Map();
   for (const s of stats) { const m = merged.get(s.id) ?? { id: s.id, ids: s.ids, n: 0, w: 0 }; m.n += s.n; m.w += s.w; merged.set(s.id, m); }
-  const list = [...merged.values()].filter(s => s.n > 0);
+  return [...merged.values()].filter(s => s.n > 0);
+}
+
+/** Choix final : l'option la plus visitée (statistiques éventuellement fusionnées). `fallback` départage, et sert de copie si c'est la même option. */
+export function bestOf(stats, fallback) {
+  const list = mergeStats(stats);
   if (!list.length) return fallback;
   const score = s => s.n + 0.5 * ((s.w + 1) / (s.n + 2)) + (s.ids.includes(fallback) ? 0.01 : 0);
   const best = list.reduce((a, b) => (score(b) > score(a) ? b : a));
@@ -237,6 +242,10 @@ export class ExpertBot extends Bot {
       });
       const pick = bestOf(stats, heuristic);
       const lab = id => r.options.find(o => o.id === id)?.label ?? id;
+      if (g.traceOn) {
+        const list = mergeStats(stats).sort((a, b) => b.n - a.n);
+        this.note(g, `Expert ${tier}, ${list.reduce((a, s) => a + s.n, 0)} sims : ${list.map(s => `${lab(s.id)} n${s.n} ${(100 * s.w / s.n).toFixed(1)} %`).join(' | ')}`);
+      }
       if (pick !== heuristic) this.note(g, `Expert ${tier} : ${[].concat(pick).map(lab).join(' + ')} au lieu de ${[].concat(heuristic).map(lab).join(' + ')}`);
       return pick;
     } finally { this.onThink?.(false, tier); }
