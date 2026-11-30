@@ -2,7 +2,7 @@
 // Chaque module devient une IIFE qui renvoie ses exports ; les imports deviennent des déstructurations.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 
-const ORDER = ['official', 'data', 'effects', 'engine', 'bot', 'expert', 'fx', 'deckio', 'store', 'art', 'ui'];
+const ORDER = ['official', 'data', 'effects', 'engine', 'bot', 'expert', 'fx', 'deckio', 'store', 'art', 'ui', 'mobile'];
 const modVar = name => `MOD_${name}`;
 
 function wrap(name) {
@@ -28,7 +28,8 @@ const matFile = new URL('./assets/mat.webp', import.meta.url);
 const mat = existsSync(matFile)
   ? 'data:image/webp;base64,' + readFileSync(matFile).toString('base64')
   : 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="${process.env.MAT_COLOR ?? '#1b2147'}"/></svg>`);
-const html = readFileSync(new URL('./index.src.html', import.meta.url), 'utf8').replace('/*BUNDLE*/', () => bundle).replace('MAT_DATA_URI', () => mat);
+const html = readFileSync(new URL('./index.src.html', import.meta.url), 'utf8').replace('/*BUNDLE*/', () => bundle).replace('MAT_DATA_URI', () => mat)
+  .replace('</style>', () => `${readFileSync(new URL('./src/mobile.css', import.meta.url), 'utf8')}\n</style>`); // mobile.css en dernier
 mkdirSync(new URL('./dist/', import.meta.url), { recursive: true });
 writeFileSync(new URL('./dist/index.html', import.meta.url), html);
 console.log(`dist/index.html : ${(html.length / 1024).toFixed(1)} Ko${existsSync(matFile) ? '' : ' (tapis : aplat, assets/mat.webp absent)'}`);
