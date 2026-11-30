@@ -498,6 +498,22 @@ TESTS['C4: Isaak teleports only for a positive net gain'] = async () => {
   assert.ok(g.p(0).arena.includes(isaak) && g.p(0).arena.length === 2, 'the evaluation leaves the board untouched');
 };
 
+// ── C5: Kicks in a lost fight ────────────────────────────────
+TESTS['C5 P2 #207: no Kick is spent in a fight lost 16-4'] = () => replay('P2', {
+  async 207(g, pid, req, bot) {
+    assert.equal(req.kind, 'kickTurn');
+    assert.equal(await bot.ask(g, pid, req), 'pass');
+    const k = req.options.find(o => o.card), id = k.card.id;
+    k.card.id = 'PAS_VU_VENIR'; // costs Fame whatever the result
+    assert.equal(await new Bot().ask(g, pid, req), k.id);
+    k.card.id = id;
+    const c = g.s.combat, kicks = c.sides[1 - pid].kicks;
+    c.sides[1 - pid].kicks = [];
+    assert.equal(await new Bot().ask(g, pid, req), k.id, 'still winnable');
+    c.sides[1 - pid].kicks = kicks;
+  },
+});
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

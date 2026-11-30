@@ -17,6 +17,9 @@ const SUPPORT_PRIORITY = {
 const ENTRY_ABILITY = { JERZEY1: 1.1, SEALVIA1: 1.0, SAVANE2: 0.7, EVE2: 0.7, FELIX: 0.6, DIEU_CHAT: 0.5, NAORA1: 0.5, VULCAIN: 0.6, TERRENCE1: 0.4, JUNG: 0.3 };
 /** Persos that leave or flip themselves outside of PERSO_ACTIONS (counters, Jung): Fan Boy blocks them too. */
 const SELF_MOVE_COUNTERS = new Set(['LOCKI', 'NEIL2', 'RIBA', 'BIBI', 'ELVIS', 'ALANA_HUAM', 'JUNG']);
+/** Kicks whose ability is worth something even in a lost fight (Fame, Hand, Soutiens, Réserve, next nights). */
+const LASTING_COMBOS = new Set(['CHARLY2', 'TORO', 'ROI_FURY', 'JERZEY2', 'INNA', 'MAGOSS', 'TERRENCE2', 'TERRENCE3', 'EVE3', 'AKIM']);
+const LASTING_KICKS = new Set(['PAS_VU_VENIR', 'BLESSURE', 'KANINE', 'MOUSTIK', 'DANSE_VENTS', 'ENVOL', 'COUPER_COURT', 'PLAN', 'FUITE', 'SAUVE', 'ELECTRO_CHOC', 'PARTAGE', 'NEGOCIATION']);
 /** Écart sous la valeur moyenne du Songe en dessous duquel une carte est remise au mulligan. */
 const MULL_MARGIN = 0.5;
 const sigmoid = x => 1 / (1 + Math.exp(-x));
@@ -563,6 +566,32 @@ export class Bot {
     return after - before + extra - 0.15;
   }
 
+  /** Generous bound: can the fight still be tied with every Kick and action left, if the opponent adds nothing more? */
+  hopeless(g, pid, kicks, acts) {
+    const sd = g.side(pid), combo = g.def(g.fighter(pid)).combo;
+    const slots = sd.max - sd.turns + acts.filter(o => o.card?.id === 'ISAAK1').length;
+    const vs = kicks.map(c => this.kickValue(g, pid, c, { marginOnly: true })).sort((a, b) => b - a).slice(0, slots);
+    const bonus = combo && !sd.comboActive && sd.kicks.length + slots >= combo.ranks.length ? g.comboBonus(pid) + this.comboCapValue(g, pid, g.fighter(pid)) : 0;
+    const gains = acts.reduce((a, o) => a + Math.max(0, this.actionValue(g, pid, o).gain), 0);
+    // 2 per Kick: markers of one Kick on another, Soutiens, draws
+    return this.margin(g, pid) + vs.reduce((a, v) => a + Math.max(0, v) + 2, 0) + bonus + gains < 0;
+  }
+  /** Is a Kick worth posing in a fight that cannot be tied any more? */
+  lastingKick(g, pid, c, kicks) {
+    const sd = g.side(pid), f = g.fighter(pid), d = g.def(c);
+    const k = { ...c, zone: 'kicks', rang: d.rang, markers: [] };
+    if (LASTING_KICKS.has(c.id) && g.kickCondMet(k) && !sd.silenceAll && !sd.silenceNext) return true;
+    if (d.rang === '★' && g.hasKw(f, 'LUCKY STARS') && g.hasSupport(pid, 'FOUTEURS') && !g.s.combat.usedCombat.has(`fouteurs${pid}`)) return true;
+    const left = sd.max - sd.turns;
+    if (g.hasSupport(pid, 'INDOMPTABLES') && g.hasKw(f, 'INDOMPTABLES') && g.power(pid) < 17) {
+      const vs = kicks.map(x => this.kickValue(g, pid, x, { marginOnly: true })).sort((a, b) => b - a).slice(0, left);
+      if (g.power(pid) + vs.reduce((a, v) => a + Math.max(0, v), 0) >= 17) return true;
+    }
+    // A Combo whose ability reaches beyond the fight
+    const combo = g.def(f).combo;
+    return !!combo && !sd.comboActive && LASTING_COMBOS.has(f.id) && combo.ranks.includes(d.rang) && sd.kicks.length + left >= combo.ranks.length;
+  }
+
   comboCapValue(g, pid, f) {
     const o = 1 - pid, ok = g.ownKicks(o);
     switch (f.id) {
@@ -682,7 +711,10 @@ export class Bot {
     if (isaak && left === 1 && os.turns < os.max && g.hasKw(g.fighter(1 - pid), 'GLACE') && this.extraKickGain(g, pid) > 0) return isaak.id;
     const kicks = req.options.filter(o => o.id.startsWith('kick:'));
     if (!kicks.length) { this.note(g, 'passe : aucun Kick jouable'); return 'pass'; }
-    const scored = kicks.map(o => ({ o, v: this.kickValue(g, pid, o.card) }));
+    const cards = kicks.map(o => o.card);
+    const lost = this.hopeless(g, pid, cards, req.options.filter(o => o.action));
+    const scored = kicks.filter(o => !lost || this.lastingKick(g, pid, o.card, cards)).map(o => ({ o, v: this.kickValue(g, pid, o.card) }));
+    if (!scored.length) { this.note(g, 'passe : combat perdu'); return 'pass'; }
     const best = maxBy(scored, x => x.v);
     if (!(best.v > 0)) this.note(g, `passe : ${scored.map(x => `${g.label(x.o.card)} v${x.v.toFixed(1)}`).join(', ')}`);
     return best.v > 0 ? best.o.id : 'pass';
