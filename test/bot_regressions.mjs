@@ -77,6 +77,63 @@ TESTS['A2: a Kick-poor hand takes back its best Kicks and keeps its Soutiens'] =
   assert.deepEqual(out.sort(), ['ETALE', 'MUR_FORCE']);
 };
 
+// ── A3: end of night (Rejoins-nous !) ────────────────────────
+for (const [name, n] of [['P1', 165], ['P2', 33]])
+  TESTS[`A3 ${name} #${n}: activates Rejoins-nous ! at the end of the night`] = () => replay(name, {
+    async [n](g, pid, req, bot) {
+      assert.equal(req.kind, 'window:finNuit');
+      assert.match(labelOf(req, await bot.ask(g, pid, req)), /^Rejoins-nous/);
+    },
+  });
+
+/** A game left in its initial state, with helpers to put cards where a test needs them. */
+function board(night = 3) {
+  const g = new Game({ ...REPORTS.P1.config, names: ['A', 'B'], agents: [null, null] });
+  g.s.night = night;
+  for (const p of g.s.players) for (const z of ['hand', 'reserve', 'arena', 'supports', 'fosse', 'exil', 'groupe', 'songe']) p[z] = [];
+  let uid = 1000;
+  const add = (pid, zone, ...ids) => ids.map(id => {
+    const c = { uid: ++uid, id, owner: pid, zone, faceDown: false, markers: [], tmp: {}, ...(zone === 'supports' ? { slot: 0 } : {}) };
+    g.p(pid)[zone].push(c);
+    return c;
+  });
+  return { g, add };
+}
+const finNuit = (g, card) => new Bot().ask(g, 0, { kind: 'window:finNuit', min: 1, max: 1, title: '', options: [{ id: 'act:0', label: 'Rejoins', card, action: true }, { id: 'pass', label: 'Continuer' }] });
+const FULL = ['TORO', 'JERZEY1', 'LOCKI', 'HUAM'];
+
+TESTS['A3: no activation when the only entry shares a name with a better Perso in the Arena'] = async () => {
+  const { g, add } = board(5);
+  const [r] = add(0, 'supports', 'REJOINS');
+  add(0, 'groupe', ...FULL); add(0, 'arena', 'MANIAC4'); add(0, 'reserve', 'MANIAC1');
+  assert.equal(await finNuit(g, r), 'pass');
+};
+TESTS['A3: a Perso that is face down or too big does not count'] = async () => {
+  const { g, add } = board(3);
+  const [r] = add(0, 'supports', 'REJOINS');
+  add(0, 'groupe', ...FULL); add(0, 'reserve', 'MANIAC4'); add(0, 'reserve', 'SABBA')[0].faceDown = true;
+  assert.equal(await finNuit(g, r), 'pass');
+};
+TESTS['A3: last night, entering only matters for the tie-break'] = async () => {
+  const { g, add } = board(6);
+  const [r] = add(0, 'supports', 'REJOINS');
+  add(0, 'groupe', ...FULL); add(0, 'reserve', 'SABBA'); add(0, 'arena', 'HUAM'); add(1, 'arena', 'TORO');
+  assert.equal(await finNuit(g, r), 'act:0', 'tied game');
+  g.p(1).renommee = 1;
+  assert.equal(await finNuit(g, r), 'pass', 'not tied');
+};
+TESTS['A3: with a small Groupe, only for a useful draw up to 8 before the last night'] = async () => {
+  const { g, add } = board(3);
+  const [r] = add(0, 'supports', 'REJOINS');
+  add(0, 'groupe', 'TORO'); add(0, 'hand', 'PUNCH', 'PUNCH'); add(0, 'songe', ...Array(6).fill('ETALE'));
+  assert.equal(await finNuit(g, r), 'act:0', '6 cards to draw');
+  g.p(0).songe.pop();
+  assert.equal(await finNuit(g, r), 'pass', 'the Songe is too small for an 8th card');
+  add(0, 'songe', 'ETALE');
+  g.s.night = 6;
+  assert.equal(await finNuit(g, r), 'pass', 'last night');
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

@@ -241,6 +241,12 @@ export class Bot {
     return ((d.aura ?? 0) * 1.1 + (d.combo ? 0.5 : 0) + (ENTRY_ABILITY[d.id] ?? 0)) * left;
   }
 
+  /** Net value of `c` entering at `night`: a Perso sharing its name leaves the Arena (R40). */
+  entryGain(g, pid, c, night) {
+    const same = g.visibleArena(pid).filter(x => x !== c && sharesName(g.def(x), g.def(c)));
+    return this.entryValue(g, c, night) - same.reduce((a, x) => a + this.entryValue(g, x, night), 0);
+  }
+
   /** Meilleur ensemble de Persos à faire entrer (somme des Auras ≤ nuit, pas de nom partagé avec l'Arène). */
   bestEntry(g, reserve, night, arena = []) {
     const cands = reserve.filter(c => g.def(c).aura <= night && !arena.some(x => sharesName(g.def(x), g.def(c))));
@@ -372,7 +378,7 @@ export class Bot {
   supportSlot(g, pid, req) { return minBy(req.options, o => SUPPORT_PRIORITY[o.card?.id] ?? 3).id; }
 
   enterPick(g, pid) {
-    const p = g.p(pid), night = g.s.night, arena = g.visibleArena(pid);
+    const p = g.p(pid), night = g.s.night;
     // Un Perso qui partage son nom avec l'Arène la remplace : on ne le compte que s'il vaut mieux
     const cands = p.reserve.filter(c => g.aura(c) <= night && !c.faceDown);
     const N = Math.min(cands.length, 12);
@@ -383,10 +389,7 @@ export class Bot {
       // R40 : pas deux Persos qui partagent un nom (« Huam » et « Alana & Huam »)
       if (set.some((a, i) => set.some((b, j) => i < j && sharesName(g.def(a), g.def(b))))) continue;
       let v = 0;
-      for (const c of set) {
-        const same = arena.find(x => sharesName(g.def(x), g.def(c)));
-        v += this.entryValue(g, c, night) - (same ? this.entryValue(g, same, night) : 0);
-      }
+      for (const c of set) v += this.entryGain(g, pid, c, night);
       if (v > bestV) { bestV = v; best = set; }
     }
     this.lastEntry = { night, best, bestV, cands };
@@ -671,6 +674,20 @@ export class Bot {
     const any = req.options.find(x => x.lieuIndex != null);
     if (any && this.lieuEager(g, pid)) return any.id;
     return 'pass';
+  }
+  /** Entry at the end of the night: the Perso plays from the next one; after the last, only a tie-break can matter. */
+  finNuitGain(g, pid, c) {
+    if (g.s.night < NIGHTS) return this.entryGain(g, pid, c, g.s.night + 1);
+    const tied = g.p(0).renommee === g.p(1).renommee && g.visibleArena(pid).length <= g.visibleArena(1 - pid).length;
+    return tied && !g.visibleArena(pid).some(x => sharesName(g.def(x), g.def(c))) ? 1 : 0;
+  }
+  window_finNuit(g, pid, req) {
+    const p = g.p(pid), act = req.options.find(o => o.card?.id === 'REJOINS');
+    if (!act) return 'pass';
+    const useful = p.groupe.length >= 4
+      ? p.reserve.some(c => !c.faceDown && g.aura(c) <= g.s.night && this.finNuitGain(g, pid, c) > 0)
+      : g.s.night < NIGHTS && !p.drawTo8 && p.hand.length < 8 && p.songe.length >= 8 - p.hand.length;
+    return useful ? act.id : 'pass';
   }
 
   // ── Contres ───────────────────────────────────────────────
