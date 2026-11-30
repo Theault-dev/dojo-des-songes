@@ -109,7 +109,7 @@ const RULES = `
   <h3>Un combat</h3>
   <p>Chacun pose autant de Kicks que l'Aura de son combattant, en alternant. La Puissance est la somme des Forces, plus le bonus Combo si les Rangs du Combo sont réunis (★ remplace n'importe quel Rang). Le vainqueur gagne une Renommée égale à l'Aura du combattant adverse, puis peut infliger <b>un</b> dégât. En cas d'égalité, les deux gagnent.</p>
   <h3>Fin</h3><p>Après la 6ᵉ nuit, le plus de Renommée gagne. Égalité : le plus de Persos visibles dans l'Arène l'emporte.</p>
-  <h3>Construire un deck</h3><p>1 Lieu, un Groupe de Persos dont la somme des Auras ne dépasse pas ${DECK_RULES.maxAura} (un seul exemplaire de chaque Perso), un Songe de ${DECK_RULES.minSonge} à ${DECK_RULES.maxSonge} Kicks et Soutiens (${DECK_RULES.maxCopies} exemplaires maximum par carte).</p>
+  <h3>Construire un deck</h3><p>1 Lieu, un Groupe de Persos dont la somme des Auras ne dépasse pas ${DECK_RULES.maxAura}, un Songe de ${DECK_RULES.minSonge} à ${DECK_RULES.maxSonge} Kicks et Soutiens (${DECK_RULES.maxCopies} exemplaires maximum par carte).</p>
   <h3>Raccourcis</h3><p><kbd>1</kbd>–<kbd>9</kbd> boutons, <kbd>P</kbd> passer, <kbd>Entrée</kbd> valider, <kbd>C</kbd> conseil, <kbd>Échap</kbd> annuler / fermer.</p>`;
 
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -411,7 +411,7 @@ class UI {
     else badge = `<span class="badge sup">L</span><span class="type">Lieu</span>`;
     const text = d.type === 'L' ? d.abilities.map(a => a.text).join(' · ') : d.text;
     return `
-      <div class="bt fam-${fam} ${n ? 'in' : ''} ${full ? 'full' : ''} ${this.artUrl(d) ? 'art' : ''}" ${this.artUrl(d) ? `style="--art:url('${this.artUrl(d)}')"` : ''} data-def="${d.id}" data-act="bd-add" tabindex="0" title="${esc(full ? (max === 1 ? 'Un seul exemplaire par Perso' : `${max} exemplaires maximum`) : 'Ajouter au deck')}">
+      <div class="bt fam-${fam} ${n ? 'in' : ''} ${full ? 'full' : ''} ${this.artUrl(d) ? 'art' : ''}" ${this.artUrl(d) ? `style="--art:url('${this.artUrl(d)}')"` : ''} data-def="${d.id}" data-act="bd-add" tabindex="0" title="${esc(full ? `${max} exemplaires maximum` : 'Ajouter au deck')}">
         <div class="card-top">${badge}<span class="bt-num">${numLabel(d.num)}</span></div>
         <div class="card-name">${esc(d.name)}</div>
         ${d.sub ? `<div class="card-sub">${esc(d.sub)}</div>` : ''}
@@ -1076,6 +1076,13 @@ class UI {
     return null;
   }
 
+  /** Recherche (Songe, Groupe…) : une seule carte par nom est proposée, on indique combien d'exemplaires restent dans sa zone. */
+  copiesLeft(req, o) {
+    if (req.kind !== 'search' || !o.card || o.card.owner == null) return null;
+    const zone = this.game.p(o.card.owner)[o.card.zone];
+    return Array.isArray(zone) ? zone.filter(c => c.id === o.card.id).length : null;
+  }
+
   promptHTML() {
     const g = this.game, p = this.pending;
     if (g.s.over) return `<div class="prompt-body"><p class="prompt-title">Partie terminée</p></div>`;
@@ -1107,7 +1114,7 @@ class UI {
     const onBoard = new Set([...document.querySelectorAll('.board [data-uid]')].map(el => +el.dataset.uid));
     const showList = multi || cardOpts.some(o => !onBoard.has(o.card.uid)) || cardOpts.length <= 6;
     const cardList = cardOpts.length && showList && req.kind !== 'kickTurn'
-      ? `<div class="row opts">${cardOpts.map(o => this.cardHTML(o.card, { small: true, mirror: true, optId: o.id, hint: this.optionHint(req, o) })).join('')}</div>` : '';
+      ? `<div class="row opts">${cardOpts.map(o => this.cardHTML(o.card, { small: true, mirror: true, optId: o.id, hint: this.optionHint(req, o), copies: this.copiesLeft(req, o) })).join('')}</div>` : '';
     let key = 0;
     const isPass = isPassOpt;
     const buttons = otherOpts.map(o => {
@@ -1143,7 +1150,7 @@ class UI {
     return null;
   }
 
-  cardHTML(c, { small = false, kick = false, mirror = false, optId, hint = null, dim = false, warn = false, fresh = false } = {}) {
+  cardHTML(c, { small = false, kick = false, mirror = false, optId, hint = null, dim = false, warn = false, fresh = false, copies = null } = {}) {
     // Carte adverse cachée (partie en ligne) : un dos, rien d'autre
     if (c.hidden) return `<div class="card back ${small ? 'small' : ''}" data-uid="${c.uid}" aria-label="Carte cachée"></div>`;
     const g = this.game, d = CARDS[c.id];
@@ -1196,6 +1203,7 @@ class UI {
         ${markers ? `<div class="markers">${markers}</div>` : ''}
         ${states.length || hint ? `<div class="card-foot">${states.length ? `<div class="card-state">${states.map(s => `<span>${esc(s)}</span>`).join('')}</div>` : ''}${hint ? `<div class="card-hint">${esc(hint)}</div>` : ''}</div>` : ''}
         ${fresh ? '<span class="new-dot" title="Piochée cette nuit"></span>' : ''}
+        ${copies != null ? `<span class="copies-n" title="Exemplaires restants">×${copies}</span>` : ''}
         ${c.faceDown ? '<div class="down-label">Face cachée</div>' : ''}
       </div>`;
   }

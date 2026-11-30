@@ -400,26 +400,34 @@ export class Game {
 
   /**
    * Propose à `pid` ses contres disponibles pour l'événement. Renvoie vrai si contré.
-   * Un contre est une réponse : il ne peut pas être contré à son tour (R1).
+   * Un contre est lui-même une capacité activée : l'adversaire peut la contrer (R1), dans la limite de
+   * « une fois par nuit ». Contré, il n'annule rien mais son coût reste payé ; on peut alors en tenter un autre.
+   * `o.passive` : capacité déjà activée à la pose du Kick (sa fenêtre de réponse a eu lieu).
    */
   async offerCounter(pid, ev) {
-    const opts = FX.counterOptions(this, pid, ev);
-    // Partie à distance : sans contre possible, l'agent peut marquer un temps (sinon l'adversaire
-    // devinerait à la durée de l'attente que l'on avait un contre en main)
-    if (!opts.length) { await this.agents[pid].noCounter?.(this, pid, ev); return false; }
-    const choice = await this.chooseOption(pid, 'counter', `Contrer « ${ev.label} » ?`, [
-      ...opts.map(o => ({ id: o.id, label: o.label, card: o.card, ev })),
-      { id: 'no', label: 'Ne pas contrer' },
-    ]);
-    const o = opts.find(x => x.id === choice);
-    if (!o) return false;
-    this.log(`${this.pname(pid)} contre avec ${o.label}.`, pid);
-    this.emit('counter', { pid, label: o.label });
-    await o.pay();
-    await this.flush();
-    await o.after?.();
-    await this.flush();
-    return true;
+    for (;;) {
+      const opts = FX.counterOptions(this, pid, ev);
+      // Partie à distance : sans contre possible, l'agent peut marquer un temps (sinon l'adversaire
+      // devinerait à la durée de l'attente que l'on avait un contre en main)
+      if (!opts.length) { await this.agents[pid].noCounter?.(this, pid, ev); return false; }
+      const choice = await this.chooseOption(pid, 'counter', `Contrer « ${ev.label} » ?`, [
+        ...opts.map(o => ({ id: o.id, label: o.label, card: o.card, ev })),
+        { id: 'no', label: 'Ne pas contrer' },
+      ]);
+      const o = opts.find(x => x.id === choice);
+      if (!o) return false;
+      this.log(`${this.pname(pid)} contre avec ${o.label}.`, pid);
+      this.emit('counter', { pid, label: o.label });
+      await o.pay();
+      await this.flush();
+      if (!o.passive && await this.offerCounter(this.other(pid), { kind: 'capacity', by: pid, source: o.card, label: o.label, counters: ev })) {
+        this.log(`${o.label} est contré.`, pid);
+        continue;
+      }
+      await o.after?.();
+      await this.flush();
+      return true;
+    }
   }
 
   /**
@@ -768,6 +776,7 @@ export class Game {
       ({ flip, recruit, draw })[ans]();
       this.log(`${p.name} ne fait qu'une action obligatoire (Fulguro Flash).`, pid);
     } else { flip(); recruit(); draw(); }
+    await this.uniqueNames(pid);
 
     this.s.crepDone = { enter: false, support: false };
     for (let guard = 0; guard < 40; guard++) {
@@ -813,16 +822,22 @@ export class Game {
       this.put(c, 'arena');
       this.log(`${p.name} fait entrer ${this.label(c)} dans l'Arène.`, pid);
     }
-    for (const c of cards) {
-      if (c.zone !== 'arena') continue;
-      const same = p.arena.filter(x => !x.faceDown && sharesName(this.def(x), this.def(c)));
-      if (same.length > 1) {
-        const keep = await this.chooseCard(pid, 'keepSameName', `Nom en double : quel Perso reste dans l'Arène (${this.def(c).name}) ?`, same);
-        same.filter(x => x !== keep).forEach(x => this.toReserve(x, null));
-      }
-    }
+    await this.uniqueNames(pid);
     await this.flush();
     for (const c of cards) if (c.zone === 'arena') await FX.onEnter(this, pid, c);
+  }
+
+  /** R40 : tant que deux Persos visibles de l'Arène partagent un nom, leur propriétaire choisit celui qui reste. */
+  async uniqueNames(pid) {
+    for (;;) {
+      const arena = this.visibleArena(pid);
+      const shares = (a, b) => a !== b && sharesName(this.def(a), this.def(b));
+      const c = arena.findLast(x => arena.some(y => shares(x, y)));
+      if (!c) return;
+      const same = arena.filter(x => x === c || shares(x, c));
+      const keep = await this.chooseCard(pid, 'keepSameName', `Nom en double : quel Perso reste dans l'Arène (${this.def(c).name}) ?`, same);
+      same.filter(x => shares(x, keep)).forEach(x => this.toReserve(x, null));
+    }
   }
 
   async supportAction(pid) {
@@ -1090,8 +1105,11 @@ export class Game {
     const c = this.s.combat, l = this.other(w);
     const dmgs = FX.availableDamages(this, w);
     if (!dmgs.length) return;
+    // Méga mandale reste proposée sur une égalité, mais signalée : elle sera contrée (et comptera comme infligée, R60)
+    const tieCountered = d => tie && d.id === 'MEGA_MANDALE';
     const ans = await this.chooseOption(w, 'damage', 'Victoire : infliger un dégât ?', [
-      ...dmgs.map((d, i) => ({ id: `d:${i}`, label: d.label, card: d.card, dmgId: d.id })), { id: 'none', label: 'Aucun dégât' }]);
+      ...dmgs.map((d, i) => ({ id: `d:${i}`, label: tieCountered(d) ? `${d.label} — contrée : égalité` : d.label, card: d.card, dmgId: d.id, countered: tieCountered(d) || undefined })),
+      { id: 'none', label: 'Aucun dégât' }]);
     if (ans === 'none') return;
     const dmg = dmgs[+ans.slice(2)];
     if (dmg.cost) await dmg.cost();
@@ -1102,14 +1120,21 @@ export class Game {
     const target = this.fighter(l);
     const targetAura = target ? this.aura(target) : 0;
     c.targetAura = targetAura;
-    // Debordman : contre le dégât et s'exile à la place
-    if (target?.id === 'DEBORDMAN' && target.zone === 'arena') {
-      this.log('Debordman contre le dégât et s’exile à la place.', l);
-      this.exile(target, null);
-      await this.flush();
-      return;
+    const ev = { kind: 'damage', by: w, label: dmg.label, dmgId: dmg.id, target };
+    // Debordman : contre le dégât et s'exile à la place (obligatoire, une fois par nuit, contrable)
+    const key = target && this.def(target).sub;
+    if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key)) {
+      this.markUsed(l, key);
+      this.log('Debordman contre le dégât.', l);
+      const label = this.label(target);
+      if (!await this.offerCounter(w, { kind: 'capacity', by: l, source: target, label, counters: ev })) {
+        this.exile(target, null);
+        await this.flush();
+        return;
+      }
+      this.log(`${label} est contré.`, l);
     }
-    const countered = await this.offerCounter(l, { kind: 'damage', by: w, label: dmg.label, dmgId: dmg.id, target });
+    const countered = await this.offerCounter(l, ev);
     if (countered) return;
     this.emit('damage', { w, label: dmg.label });
     await dmg.apply(target);

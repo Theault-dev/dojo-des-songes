@@ -1,6 +1,6 @@
-import { Game } from '../engine.js';
-import { Bot } from '../bot.js';
-import { validateDeck, sharesName, CARDS, DECK_RULES } from '../data.js';
+import { Game } from '../src/engine.js';
+import { Bot } from '../src/bot.js';
+import { validateDeck, sharesName, CARDS, DECK_RULES } from '../src/data.js';
 import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 
@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 assert(sharesName(CARDS.HUAM, CARDS.ALANA_HUAM)); assert(!sharesName(CARDS.HUAM, CARDS.ALANA1)); assert(sharesName(CARDS.LION2, CARDS.LION4));
 const base = randomDeck(5, 'FEU');
 assert(!validateDeck({ ...base, groupe: ['HUAM', 'ALANA_HUAM'] }).errors.some(e => /exemplaires/.test(e)));
-assert(validateDeck({ ...base, groupe: ['HUAM', 'HUAM'] }).errors.some(e => /exemplaires/.test(e)));
+assert(!validateDeck({ ...base, groupe: ['HUAM', 'HUAM'] }).errors.some(e => /exemplaires/.test(e)));
+assert(validateDeck({ ...base, groupe: Array(5).fill('HUAM') }).errors.some(e => /exemplaires/.test(e)));
 assert(validateDeck({ ...base, groupe: [] }).ok);
 assert(!('minPersos' in DECK_RULES));
 

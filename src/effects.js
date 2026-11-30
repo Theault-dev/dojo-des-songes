@@ -607,7 +607,7 @@ export const LIEU_ACTIONS = {
 /** Jung : quand une capacité de Lieu est activée, il peut la copier (coût inclus). */
 async function afterLieu(g, effect, idx) {
   for (const q of [0, 1]) {
-    const jung = g.p(q).arena.find(c => c.id === 'JUNG' && g.persoCanAct(c) && !g.fanboyLocked(c));
+    const jung = g.p(q).arena.find(c => c.id === 'JUNG' && g.persoCanAct(c) && !g.fanboyLocked(c) && !g.isFighter(c));
     if (!jung || g.usedTonight(q, 'Cartographe onirique')) continue;
     const spec = LIEU_ACTIONS[effect][idx];
     if ((spec.can && !spec.can(g, q)) || spec.blocked?.(g, q)) continue;
@@ -1017,10 +1017,12 @@ export async function onTargeted(g, actor, t, valid) {
     if (sameType.length) {
       const pick = await g.chooseCard(owner, 'huam', `Huam : rediriger « ${g.label(t)} » vers une autre carte ?`, sameType, { optional: true, ctx: { original: t } });
       if (pick) {
-        // R56 : la redirection est une réponse — elle ne passe pas par `activate` (aucune fenêtre de contre)
+        // R56 : la redirection est une capacité activée, donc contrable ; contrée, la cible reste la même
         g.markUsed(owner, 'Retour de balançoire');
         g.log(`${g.pname(owner)} active Retour de balançoire : la cible devient ${g.label(pick)}.`, owner);
-        t = pick;
+        if (await g.offerCounter(actor, { kind: 'capacity', by: owner, source: huam, label: 'Retour de balançoire' }))
+          g.log(`Retour de balançoire est contré : la cible reste ${g.label(t)}.`, owner);
+        else t = pick;
       }
     }
   }
@@ -1040,7 +1042,8 @@ function sameTypeCards(g, owner, t) {
 export function counterOptions(g, pid, ev) {
   const out = [];
   const p = g.p(pid);
-  const perso = (id, abil) => p.arena.find(c => c.id === id && g.persoCanAct(c) && !g.usedTonight(pid, abil) && !g.fanboyLocked(c));
+  // Un combattant ne peut pas activer une capacité qui lui fait quitter le combat (Elvis, lui, ne part qu'en fin de Baston)
+  const perso = (id, abil, leaves = true) => p.arena.find(c => c.id === id && g.persoCanAct(c) && !g.usedTonight(pid, abil) && !g.fanboyLocked(c) && !(leaves && g.isFighter(c)));
   const add = (card, abil, label, pay, after) => out.push({ id: card.uid, card, label, after, pay: async () => { g.markUsed(pid, abil); await pay(); } });
   if (ev.kind === 'combo') {
     const n = perso('NEIL2', "Bouclier d'Aristote");
@@ -1056,8 +1059,8 @@ export function counterOptions(g, pid, ev) {
     if (r) add(r, 'Rumeurs incessantes', 'Riba — Rumeurs incessantes (exil)', () => g.exile(r, null, { self: true }));
     const bibi = name === 'Savane' && perso('BIBI', 'Sauvez Savane !');
     if (bibi) add(bibi, 'Sauvez Savane !', 'Bibi — Sauvez Savane ! (exil)', () => g.exile(bibi, null, { self: true }));
-    const elvis = t && g.hasKw(t, 'FÉLIN') && perso('ELVIS', 'Le garde perché');
-    if (elvis) add(elvis, 'Le garde perché', 'Elvis — Le garde perché', () => { elvis.tmp.elvisDue = true; });
+    const elvis = t && g.hasKw(t, 'FÉLIN') && perso('ELVIS', 'Le garde perché', false);
+    if (elvis) add(elvis, 'Le garde perché', 'Elvis — Le garde perché', () => {}, () => { elvis.tmp.elvisDue = true; });
     // R39 : l'exil est ici le coût de sa propre capacité — son effet fait partie de la même activation
     const ah = t && g.hasKw(t, 'FANTASY STARS') && perso('ALANA_HUAM', "Jump dans l'inconnu");
     if (ah) add(ah, "Jump dans l'inconnu", "Alana & Huam — Jump dans l'inconnu (exil)", () => g.exile(ah, null, { self: true, ownCost: true }), () => alanaHuamEffect(g, pid));
@@ -1069,7 +1072,7 @@ export function counterOptions(g, pid, ev) {
       if (s && t.zone === 'arena' && !g.fanboyLocked(t)) { g.toReserve(t, null); await g.enterArena(pid, [s]); }
     } });
     const decois = t && g.hasKw(t, 'ATTILA BAND') && g.ownKicks(pid).find(k => k.id === 'DECOIS' && g.kickActive(k));
-    if (decois && t.zone === 'arena' && !g.fanboyLocked(t)) out.push({ id: decois.uid, card: decois, label: 'Ne me déçois pas ! (combattant sous le Groupe)', pay: async () => {
+    if (decois && t.zone === 'arena' && !g.fanboyLocked(t)) out.push({ id: decois.uid, card: decois, label: 'Ne me déçois pas ! (combattant sous le Groupe)', passive: true, pay: async () => {
       g.underGroupe(t, null);
       const o = ev.by, cands = g.visibleArena(o);
       const x = await g.chooseCard(o, 'lowestToReserve', "Ne me déçois pas ! : votre Perso qui reçoit −2 d'Aura cette nuit", cands);
@@ -1077,7 +1080,7 @@ export function counterOptions(g, pid, ev) {
     } });
     const sauve = g.ownKicks(pid).find(k => k.id === 'SAUVE' && k.armed && !k.countered && !k.silenced);
     if (sauve && t && !t.faceDown && t.zone === 'arena' && g.isFighter(t) && !g.fanboyLocked(t))
-      out.push({ id: sauve.uid, card: sauve, label: 'Sauvé de justesse (combattant face cachée)', pay: async () => {
+      out.push({ id: sauve.uid, card: sauve, label: 'Sauvé de justesse (combattant face cachée)', passive: true, pay: async () => {
         sauve.armed = false;
         g.flipDown(t);
         g.gainFame(ev.by, 1, 'Sauvé de justesse');
@@ -1194,7 +1197,7 @@ export function availableDamages(g, w) {
   if (f && sd.comboActive && g.def(f).abType === 'DÉGÂT' && DAMAGES[f.id]) out.push(mk(f.id, `${g.def(f).name} — ${g.def(f).sub}`, f));
   const batte = g.hasSupport(w, 'BATTE');
   if (batte) out.push(mk('BATTE', 'Batte des Titans', batte, () => g.discard(batte)));
-  const moby = g.p(w).arena.find(c => c.id === 'MOBY' && g.persoCanAct(c));
+  const moby = g.p(w).arena.find(c => c.id === 'MOBY' && g.persoCanAct(c) && !g.isFighter(c));
   if (moby && (g.hasKw(f, 'POISSON') || g.hasKw(f, 'LUCKY STARS')))
     out.push(mk('MOBY', 'Moby Dick — Aplatir', moby, () => g.exile(moby, null, { self: true })));
   const seen = new Set();

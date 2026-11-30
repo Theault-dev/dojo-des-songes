@@ -1,7 +1,7 @@
 // Scénario de la nuit 5 du rapport : Arène du bot = Charly (Uzi Flam), Terrence, Epony (Aurora Annihilation), Asmodheus ;
 // Arène adverse = Asmodheus seul. Que fait le bot au lancement de la Baston ? (nouveau bot / bot d'avant)
-import { Game } from '../engine.js';
-import { Bot } from '../bot.js';
+import { Game } from '../src/engine.js';
+import { Bot } from '../src/bot.js';
 import { Bot as Prev } from './bot_prev.js';
 import { J1 } from './decks.mjs';
 const deck = { ...J1, groupe: ['CHARLY2', 'TERRENCE1', 'EPONY4', 'ASMODHEUS', 'NEIL2', 'CHARLY3'] };
