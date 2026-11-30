@@ -761,6 +761,7 @@ export class Game {
       ({ flip, recruit, draw })[ans]();
       this.log(`${p.name} ne fait qu'une action obligatoire (Fulguro Flash).`, pid);
     } else { flip(); recruit(); draw(); }
+    await this.uniqueNames(pid);
 
     this.s.crepDone = { enter: false, support: false };
     for (let guard = 0; guard < 40; guard++) {
@@ -806,16 +807,22 @@ export class Game {
       this.put(c, 'arena');
       this.log(`${p.name} fait entrer ${this.label(c)} dans l'Arène.`, pid);
     }
-    for (const c of cards) {
-      if (c.zone !== 'arena') continue;
-      const same = p.arena.filter(x => !x.faceDown && sharesName(this.def(x), this.def(c)));
-      if (same.length > 1) {
-        const keep = await this.chooseCard(pid, 'keepSameName', `Nom en double : quel Perso reste dans l'Arène (${this.def(c).name}) ?`, same);
-        same.filter(x => x !== keep).forEach(x => this.toReserve(x, null));
-      }
-    }
+    await this.uniqueNames(pid);
     await this.flush();
     for (const c of cards) if (c.zone === 'arena') await FX.onEnter(this, pid, c);
+  }
+
+  /** R40 : tant que deux Persos visibles de l'Arène partagent un nom, leur propriétaire choisit celui qui reste. */
+  async uniqueNames(pid) {
+    for (;;) {
+      const arena = this.visibleArena(pid);
+      const shares = (a, b) => a !== b && sharesName(this.def(a), this.def(b));
+      const c = arena.findLast(x => arena.some(y => shares(x, y)));
+      if (!c) return;
+      const same = arena.filter(x => x === c || shares(x, c));
+      const keep = await this.chooseCard(pid, 'keepSameName', `Nom en double : quel Perso reste dans l'Arène (${this.def(c).name}) ?`, same);
+      same.filter(x => shares(x, keep)).forEach(x => this.toReserve(x, null));
+    }
   }
 
   async supportAction(pid) {
