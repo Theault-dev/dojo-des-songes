@@ -1,5 +1,6 @@
 // Old heuristic Bot against the new one (not the Expert): reference decks, sides, decks and first player swapped.
-//   node tools/duel.mjs <old src dir> [rounds] [first seed]
+//   node tools/duel.mjs <old src dir> [rounds] [first seed] [report.json seat]
+// With a report, only the games of the deck of that seat are played (against every reference deck and itself).
 // Each round plays every ordered pair of decks with both first players, each deal twice with the bots swapped.
 // The interval is computed on these swapped deals, which share the same seed.
 import { readFileSync, readdirSync } from 'node:fs';
@@ -15,9 +16,13 @@ const ROUNDS = +(process.argv[3] ?? 2), SEED = +(process.argv[4] ?? 1);
 const dir = new URL('../decks/ref/', import.meta.url);
 const decks = readdirSync(dir).filter(f => /^Deck_.*\.txt$/.test(f)).map(f => ({ ...parseDecks(readFileSync(new URL(f, dir), 'utf8'), f).decks[0], id: f }));
 
+const [report, seat0] = process.argv.slice(5);
+if (report) decks.push({ ...JSON.parse(readFileSync(report, 'utf8')).config.decks[+(seat0 ?? 1)], id: 'Report' });
+const played = (i, j) => !report || i === decks.length - 1 || j === decks.length - 1;
 const pairs = [], byDeck = decks.map(() => [[], []]); // byDeck: results of each deck, played by [old, new]
 let seed = SEED, errors = 0;
 for (let r = 0; r < ROUNDS; r++) for (let i = 0; i < decks.length; i++) for (let j = 0; j < decks.length; j++) for (const first of [0, 1]) {
+  if (!played(i, j)) continue;
   seed++;
   const res = [];
   for (const seat of [0, 1]) { // seat of the new bot
