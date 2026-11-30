@@ -82,4 +82,11 @@ for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Gr
   assert(can(['PUNCH'], ['LIBERER']), 'the opponent\'s markers do not count');
 }
 
+// R64: Plaines, ability 3 with an empty Groupe is an « impossible » option a player may still choose: no effect, no crash
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  t.p(0).groupe = [];
+  await LIEU_ACTIONS.PLAINES[2].run(t, 0);
+}
+
 console.log('rules OK', order.join(' '));

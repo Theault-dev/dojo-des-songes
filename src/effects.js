@@ -595,6 +595,7 @@ export const LIEU_ACTIONS = {
     { blocked: (g, pid) => need(g.p(pid).groupe.length, 'le Groupe est vide'),
       run: async (g, pid) => {
         const p = g.p(pid), top = p.groupe[p.groupe.length - 1];
+        if (!top) return;
         top.seenBy = [pid];
         const ans = await g.chooseOption(pid, 'topBottomGroupe', `1ʳᵉ carte de votre Groupe : ${g.label(top)}. Où la mettre ?`, [
           { id: 'top', label: 'La laisser au-dessus du Groupe (recrutée au prochain Crépuscule)', card: top },
