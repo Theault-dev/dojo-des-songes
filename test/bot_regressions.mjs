@@ -447,6 +447,23 @@ TESTS['B4: the answer of the heuristic is never dropped'] = async () => {
   assert.equal(new Bot().withoutWasted(g, 0, req, m.uid).options.length, 1);
 };
 
+// ── C1: the size of the opponent's Hand is public ────────────
+TESTS['C1: the estimate of an unknown Hand is bounded by its size and the visible draws, never by its content'] = async () => {
+  const { g, add } = board(5);
+  const [f] = add(0, 'arena', 'MANIAC4'), [t] = add(1, 'arena', 'ASMODHEUS');
+  const est = () => new Bot().estimatePower(g, 1, t, f, { known: false });
+  g.p(1).lieuUsedNight = true;
+  assert.equal(est(), 0, 'empty Hand');
+  add(1, 'hand', 'PUNCH', 'PUNCH');
+  const two = est();
+  g.p(1).hand.forEach(c => { c.id = 'REJOINS'; });
+  assert.equal(est(), two, 'same size, other cards');
+  add(1, 'arena', 'SABBA');
+  assert.ok(est() > two, 'Sabba may draw');
+  add(1, 'hand', ...Array(6).fill('PUNCH'));
+  assert.equal(est(), new Bot().blindPower(g, t), 'a full Hand changes nothing');
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

@@ -101,7 +101,7 @@ export class Bot {
   estimatePower(g, pid, fighter, opp, { known = true } = {}) {
     let n = g.aura(fighter);
     if (opp?.id === 'SHUN1' && n > 1) n -= 1;
-    if (!known) return this.blindPower(g, fighter, n) * this.scaleOf(g, pid);
+    if (!known) return this.blindPower(g, fighter, Math.min(n, this.kickCards(g, pid, fighter))) * this.scaleOf(g, pid);
     const kicks = g.p(pid).hand.filter(c => g.def(c).type === 'K');
     const scored = kicks.map(c => ({ c, f: this.approxForce(g, g.def(c), fighter, opp) })).sort((a, b) => b.f - a.f);
     const combo = g.def(fighter).combo;
@@ -117,6 +117,15 @@ export class Bot {
       }
     }
     return chosen.reduce((a, x) => a + x.f, 0) + bonus;
+  }
+
+  /** Most Kicks a player could pose, from public information only: cards in Hand, plus those visible cards may draw in a fight. */
+  kickCards(g, pid, fighter) {
+    const p = g.p(pid);
+    const sabba = p.arena.some(c => c.id === 'SABBA' && !c.faceDown) && !g.usedTonight(pid, 'Élu du pinceau');
+    const crane = g.lieu(pid).effect === 'CRANE' && !p.lieuUsed[0] && !p.lieuUsedNight;
+    const fouteurs = g.hasSupport(pid, 'FOUTEURS') && g.hasKw(fighter, 'LUCKY STARS');
+    return p.hand.length + !!sabba + !!crane + !!fouteurs;
   }
 
   /** Puissance attendue d'un combattant dont la Main est inconnue (modèle a priori, calé sur des parties bot contre bot). */
