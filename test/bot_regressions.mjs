@@ -269,6 +269,67 @@ TESTS['A6: bestOf merges workers and returns the heuristic copy of the best edge
   assert.equal(bestOf([], 'pass'), 'pass');
 };
 
+// ── A7: Isaak « Je reviens » ─────────────────────────────────
+for (const n of [79, 82])
+  TESTS[`A7 P2 #${n}: Isaak is not burnt while there are Kicks left to pose`] = () => replay('P2', {
+    async [n](g, pid, req) { assert.doesNotMatch(labelOf(req, await new Bot().ask(g, pid, req)), /^Isaak/); },
+  });
+TESTS['A7 P2 #87: Isaak is used in the last window when one more Kick saves the fight'] = () => replay('P2', {
+  async 87(g, pid, req) { assert.match(labelOf(req, await new Bot().ask(g, pid, req)), /^Isaak/); },
+});
+
+/** A fight in progress: Céleste (2) with Isaak against a 2-Aura Perso; every slot used unless `left`. */
+function fight({ hand = [], mine = [], theirs = [], left = 0, theirLeft = 0, supports = [], opp = 'FRERES', me = 'CELESTE2' }) {
+  const { g, add } = board(4);
+  const [f, isaak] = add(0, 'arena', me, 'ISAAK1'), [t] = add(1, 'arena', opp);
+  add(0, 'hand', ...hand);
+  supports.forEach((id, i) => { add(0, 'supports', id)[0].slot = i; });
+  const side = (pid, fighter, ids, free) => ({ pid, fighter: fighter.uid, max: ids.length + free, turns: ids.length, realPosed: ids.length, comboActive: false,
+    comboBlocked: false, comboOverride: null, comboExtra: 0, comboZero: false, puissanceMod: 0, effects: [], extraKw: null, hidden: null,
+    kicks: ids.map((id, i) => ({ uid: 2000 + 100 * pid + i, id, owner: pid, zone: 'kicks', faceDown: false, markers: [], tmp: {}, base: CARDS[id].force, rang: CARDS[id].rang,
+      activated: true, countered: false, silenced: false, piege: 0, cap: null, shielded: false })) });
+  g.s.combat = { attacker: 0, sides: { 0: side(0, f, mine, left), 1: side(1, t, theirs, theirLeft) }, restrict: {}, usedCombat: new Set() };
+  const isaakOpt = { id: 'act:0', label: 'Isaak', card: isaak, action: true };
+  return { g, isaak, add,
+    window: () => new Bot().ask(g, 0, { kind: 'window:combat', title: '', min: 1, max: 1, options: [isaakOpt, { id: 'pass', label: 'Continuer' }] }),
+    turn: () => new Bot().ask(g, 0, { kind: 'kickTurn', title: '', min: 1, max: 1, options: [
+      ...g.p(0).hand.map(c => ({ id: `kick:${c.uid}`, label: c.id, card: c })), isaakOpt, { id: 'pass', label: 'Je passe' }] }) };
+}
+TESTS['A7: no activation without a spare Kick'] = async () => {
+  assert.equal(await fight({ mine: ['DEBOITAGE', 'DEBOITAGE'], theirs: ['PUNCH', 'PUNCH'] }).window(), 'pass', 'window');
+  assert.notEqual(await fight({ mine: ['DEBOITAGE'], theirs: ['PUNCH', 'PUNCH'], left: 1, hand: ['PUNCH'] }).turn(), 'act:0', 'turn');
+};
+TESTS['A7: activation when it wins or ties the fight'] = async () => {
+  assert.equal(await fight({ mine: ['PUNCH', 'PUNCH'], theirs: ['PUNCH', 'PUNCH'], hand: ['PUNCH'] }).window(), 'act:0');
+};
+TESTS['A7: no activation when the extra Kick changes nothing'] = async () => {
+  assert.equal(await fight({ mine: ['PUNCH', 'PUNCH'], theirs: ['DEBOITAGE'], hand: ['PUNCH'] }).window(), 'pass', 'already won');
+  assert.equal(await fight({ mine: ['DEBOITAGE'], theirs: ['PUNCH', 'PUNCH', 'PUNCH', 'PUNCH'], hand: ['PUNCH'] }).window(), 'pass', 'lost anyway');
+};
+TESTS['A7: an extra slot left empty turns Etale on again'] = async () => {
+  // Posed Étalé is back to its base Force once every slot is used; one more free slot gives [+3] without any Kick
+  const s = fight({ me: 'TORO', mine: ['ETALE', 'ETALE'], theirs: ['PUNCH', 'PUNCH', 'PUNCH'], hand: ['DEBOITAGE'] });
+  assert.ok(s.g.kickActive(s.g.ownKicks(0)[0]), 'setup: Étalé is active');
+  assert.equal(await s.window(), 'act:0');
+};
+TESTS['A7: the threshold of 17 is worth a Kick with Puissance des Indomptables'] = async () => {
+  const mine = Array(8).fill('PUNCH'), theirs = ['DEBOITAGE'], hand = ['PUNCH'];
+  const p = fight({ mine, theirs, hand }).g.power(0);
+  const indo = fight({ mine, theirs, hand, supports: ['INDOMPTABLES'] });
+  indo.g.p(0).teams.add('INDOMPTABLES');
+  assert.ok(indo.g.hasKw(indo.g.fighter(0), 'INDOMPTABLES'), 'setup: the fighter belongs to the Team');
+  assert.ok(p < 17 && p + CARDS.PUNCH.force >= 17, `setup: ${p}`);
+  assert.equal(await indo.window(), 'act:0');
+  assert.equal(await fight({ mine, theirs, hand }).window(), 'pass', 'without the Soutien');
+};
+TESTS['A7: before the last Kick if Big Nova Bang may still block Isaak'] = async () => {
+  const setup = { mine: ['DEBOITAGE'], theirs: ['PUNCH', 'PUNCH'], left: 1, theirLeft: 1, hand: ['PUNCH', 'PUNCH'] };
+  assert.notEqual(await fight(setup).turn(), 'act:0', 'not a « Glace » fighter');
+  const s = fight({ ...setup, opp: 'LOCKI' });
+  assert.ok(s.g.hasKw(s.g.fighter(1), 'GLACE'), 'setup: « Glace » fighter');
+  assert.equal(await s.turn(), 'act:0');
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

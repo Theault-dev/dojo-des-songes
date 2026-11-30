@@ -456,7 +456,7 @@ export class Bot {
   margin(g, pid) { return g.power(pid) - g.power(1 - pid); }
 
   /** Simule la pose d'un Kick de la Main et renvoie le gain de marge estimé. */
-  kickValue(g, pid, card) {
+  kickValue(g, pid, card, { marginOnly = false } = {}) {
     const sd = g.side(pid), d = g.def(card);
     const before = this.margin(g, pid);
     const k = { ...card, zone: 'kicks', base: d.force, rang: d.rang, markers: [], activated: true, countered: false, piege: 0, cap: null, shielded: false };
@@ -519,6 +519,7 @@ export class Bot {
     if (d.rang === '★' && g.hasKw(g.fighter(pid), 'LUCKY STARS') && g.hasSupport(pid, 'FOUTEURS') && !g.s.combat.usedCombat.has(`fouteurs${pid}`)) extra += 1.3;
     const after = this.margin(g, pid);
     undo.reverse().forEach(u => u());
+    if (marginOnly) return after - before + extra;
     const winning = after > 0;
     if (d.abType === 'DÉGÂT' && cond) extra += winning ? 1.5 : 0.3;
     return after - before + extra - 0.15;
@@ -549,6 +550,34 @@ export class Bot {
     }
   }
 
+  /**
+   * Margin won by one more Kick (Isaak « Je reviens »), or 0 if it changes nothing useful: result of the fight,
+   * Combo, threshold of 17. The extra slot may also stay empty: Étalé en un coup is then active again.
+   */
+  extraKickGain(g, pid) {
+    const sd = g.side(pid), f = g.fighter(pid), left = sd.max - sd.turns, oppLeft = g.side(1 - pid).max - g.side(1 - pid).turns;
+    const kicks = g.p(pid).hand.filter(c => g.def(c).type === 'K');
+    if (left > 0) {
+      if (kicks.length <= left) return 0;
+      const v = kicks.map(c => this.kickValue(g, pid, c, { marginOnly: true })).sort((a, b) => b - a);
+      // Both hands are still playing: a free slot of the opponent counts as an average Kick (see blindPower)
+      const without = this.margin(g, pid) + v.slice(0, left).reduce((a, x) => a + x, 0) - 2.3 * oppLeft;
+      return Math.sign(without + v[left]) > Math.sign(without) ? v[left] : 0;
+    }
+    const m = this.margin(g, pid), p = g.power(pid);
+    sd.max++;
+    let gain = this.margin(g, pid) - m, combo = 0;
+    const base = gain, ranks = sd.kicks.map(k => k.rang), need = g.def(f).combo?.ranks;
+    for (const c of kicks) {
+      gain = Math.max(gain, base + this.kickValue(g, pid, c, { marginOnly: true }));
+      if (need && !sd.comboActive && comboSatisfied(need, [...ranks, g.def(c).rang].filter(Boolean))) combo = this.comboCapValue(g, pid, f);
+    }
+    sd.max--;
+    const r = m + gain;
+    const reach17 = p < 17 && p + gain >= 17 && ((g.hasSupport(pid, 'INDOMPTABLES') && g.hasKw(f, 'INDOMPTABLES')) || (r >= 0 && g.hasSupport(pid, 'BATTE')));
+    return gain > 0 && (Math.sign(r) > Math.sign(m) || reach17 || (r >= 0 && combo > 1)) ? gain : 0;
+  }
+
   /** Gain et coût estimés d'une action de combat. */
   actionValue(g, pid, opt) {
     const o = 1 - pid, c = opt.card, kicks = g.ownKicks(pid);
@@ -574,7 +603,7 @@ export class Bot {
       }
       case 'FUKMI': return { gain: g.ownKicks(o).reduce((a, k) => a + k.markers.filter(m => m.src === o && m.v > 0).reduce((s, m) => s + m.v, 0), 0), cost: 1, late: true };
       case 'CELESTE2': return { gain: 2 * kicks.filter(k => g.kickHasKw(k, 'TITAN')).length, cost: 0, late: true };
-      case 'ISAAK1': return { gain: g.p(pid).hand.some(x => g.def(x).type === 'K') ? 2 : 0, cost: 1, late: false };
+      case 'ISAAK1': return { gain: this.extraKickGain(g, pid), cost: 1, late: true };
       case 'BAGUE_FEU': return { gain: 1, cost: 0.4, late: true };
       case 'DEBARRASSER': return { gain: kicks.filter(k => !k.activated).length, cost: 0, late: true };
       // Nathalie ne bloque que le texte du Combo adverse (R66) : on évalue cette capacité
@@ -610,8 +639,9 @@ export class Bot {
     }
     const sd = g.side(pid);
     const left = sd.max - sd.turns;
-    const isaak = req.options.find(o => o.card?.id === 'ISAAK1');
-    if (isaak && left === 1 && g.p(pid).hand.filter(c => g.def(c).type === 'K').length >= 2) return isaak.id;
+    // Isaak waits for the last window, unless Big Nova Bang may lock him before
+    const isaak = req.options.find(o => o.card?.id === 'ISAAK1'), os = g.side(1 - pid);
+    if (isaak && left === 1 && os.turns < os.max && g.hasKw(g.fighter(1 - pid), 'GLACE') && this.extraKickGain(g, pid) > 0) return isaak.id;
     const kicks = req.options.filter(o => o.id.startsWith('kick:'));
     if (!kicks.length) { this.note(g, 'passe : aucun Kick jouable'); return 'pass'; }
     const scored = kicks.map(o => ({ o, v: this.kickValue(g, pid, o.card) }));
@@ -627,6 +657,8 @@ export class Bot {
     const stake = g.aura(g.fighter(1 - pid)) + g.aura(g.fighter(pid));
     const useful = acts.filter(a => a.gain > 0 && a.gain - a.cost > -1 && m + a.gain >= 0 && m <= 0 && stake > a.cost);
     if (useful.length) return minBy(useful, a => a.cost - a.gain * 0.1).o.id;
+    const isaak = acts.find(a => a.o.card?.id === 'ISAAK1' && a.gain > 0);
+    if (isaak && (m > 0 || m + isaak.gain < 0)) return isaak.o.id; // Combo or threshold: the result does not change
     const cheap = acts.filter(a => a.cost <= 0 && a.gain > 0 && m <= 2);
     return cheap.length ? cheap[0].o.id : 'pass';
   }
