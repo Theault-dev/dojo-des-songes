@@ -815,7 +815,18 @@ export class Bot {
   takeBack(g, pid, req) { return this.pick(g, req, c => g.def(c).force); }
   protect(g, pid, req) { return this.pick(g, req, c => g.aura(c)); }
   recruitPick(g, pid, req) { return this.pick(g, req, c => g.def(c).aura - (c.id === 'BORO' ? 10 : 0)); }
-  teleport(g, pid, req) { return this.pick(g, req, c => g.def(c).aura); }
+  /** A Perso enters the Arena through an effect: best net gain (R40), or nobody if it is optional and useless. */
+  teleport(g, pid, req) {
+    const swapped = req.title.startsWith('Échanger') ? g.fighter(pid) : null; // Sauvé in extremis: this one leaves
+    const gain = c => {
+      if (g.s.phase === 'Fin de la nuit') return this.finNuitGain(g, pid, c);
+      let v = this.entryGain(g, pid, c, g.s.night);
+      if (swapped && !sharesName(g.def(swapped), g.def(c))) v -= this.entryValue(g, swapped, g.s.night);
+      return v - (c.id === 'ISAAK2' ? 0.1 : 0); // Isaak bringing himself back changes nothing
+    };
+    if (req.options.some(o => o.id === 'none') && !req.options.some(o => o.card && gain(o.card) > 0)) return 'none';
+    return this.pick(g, req, gain);
+  }
   auraBoost(g, pid, req) { return this.pick(g, req, c => g.aura(c)); }
   swapOwn(g, pid, req) { return this.pick(g, req, c => c.base, false); }
   pics(g, pid) { return g.p(1 - pid).deck.songe.some(id => ['BLESSURE', 'KANINE', 'MOUSTIK'].includes(id)) ? 'discard' : 'draw'; }

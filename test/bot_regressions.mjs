@@ -134,6 +134,45 @@ TESTS['A3: with a small Groupe, only for a useful draw up to 8 before the last n
   assert.equal(await finNuit(g, r), 'pass', 'last night');
 };
 
+// ── A4: teleport and shared names ────────────────────────────
+TESTS['A4 P1 #124: Teleportation brings a new name, not Maniac nor the Isaak who just left'] = () => replay('P1', {
+  async 124(g, pid, req, bot) {
+    assert.equal(req.kind, 'teleport');
+    assert.match(labelOf(req, await bot.ask(g, pid, req)), /^(Locki|Huam)/);
+  },
+});
+const teleport = (g, cards, { optional = true, title = '' } = {}) => new Bot().ask(g, 0, { kind: 'teleport', min: 1, max: 1, title,
+  options: [...cards.map(c => ({ id: c.uid, label: c.id, card: c })), ...(optional ? [{ id: 'none', label: 'Aucune' }] : [])] });
+TESTS['A4: an optional entry is refused when it only replaces a better Perso'] = async () => {
+  const { g, add } = board(5);
+  add(0, 'arena', 'MANIAC4');
+  const [m] = add(0, 'reserve', 'MANIAC1');
+  assert.equal(await teleport(g, [m]), 'none');
+};
+TESTS['A4: a mandatory entry takes the smallest loss'] = async () => {
+  const { g, add } = board(5);
+  add(0, 'arena', 'MANIAC4', 'SABBA');
+  const [m, s] = add(0, 'reserve', 'MANIAC1', 'SABBA');
+  assert.equal(await teleport(g, [m, s], { optional: false }), s.uid);
+};
+TESTS['A4: Sauve in extremis swaps the fighter only for a better Perso'] = async () => {
+  const { g, add } = board(5);
+  const [f] = add(0, 'arena', 'HIKARI_RAIDEN'), [weak] = add(0, 'reserve', 'HIKARI1');
+  g.s.combat = { sides: { 0: { fighter: f.uid, kicks: [] }, 1: { kicks: [] } } };
+  const title = 'Échanger votre combattant avec :';
+  assert.equal(await teleport(g, [weak], { title }), 'none');
+  g.p(0).arena = []; g.p(0).reserve = [];
+  const [f2] = add(0, 'arena', 'HIKARI1'), [strong] = add(0, 'reserve', 'HIKARI_RAIDEN');
+  g.s.combat.sides[0].fighter = f2.uid;
+  assert.equal(await teleport(g, [strong], { title }), strong.uid);
+};
+TESTS['A4: at the end of the last night a tie-break entry is not refused'] = async () => {
+  const { g, add } = board(6);
+  g.s.phase = 'Fin de la nuit';
+  const [s] = add(0, 'reserve', 'SABBA');
+  assert.equal(await teleport(g, [s]), s.uid);
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {
