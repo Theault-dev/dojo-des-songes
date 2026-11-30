@@ -66,17 +66,44 @@ function guessIds(g, o, slots, isPerso, rand) {
   }
 }
 
+/** Shuffles in place: each uid keeps its card, so an option of the decision being searched is the same card in every world. */
+function shuffleCards(cards, rand) {
+  for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+}
+
 /** Remplace l'information cachée au joueur `pid` par un tirage compatible avec ce qu'il sait. */
 export function determinize(g, pid, rand, knowList) {
   const me = g.p(pid), o = 1 - pid, op = g.p(o);
-  shuffleIds(me.songe, rand);
-  shuffleIds(me.groupe, rand);
+  shuffleCards(me.songe, rand);
+  shuffleCards(me.groupe, rand);
   const hidden = g.s.combat && g.side?.(o)?.hidden;
   const handP = op.hand.filter(c => CARDS[c.id].type === 'P'), handO = op.hand.filter(c => CARDS[c.id].type !== 'P');
   const persos = [...op.groupe, ...handP], others = [...op.songe, ...handO, ...(hidden ? [hidden] : [])];
   if (knowList) { shuffleIds(persos, rand); shuffleIds(others, rand); }
   else { guessIds(g, o, persos, true, rand); guessIds(g, o, others, false, rand); }
   g.rand = mulberry32(Math.floor(rand() * 2 ** 31));
+}
+
+// ── Semantic key of an option ───────────────────────────────
+// `option.id` is a uid or a position: across worlds it may name another card (hidden Hand) or another action.
+const KICK_STATE = ['base', 'rang', 'cap', 'piege', 'armed', 'activated', 'countered', 'silenced', 'shielded', 'devRank', 'virtRank'];
+const flags = (o, keys) => keys.filter(k => o[k] != null && o[k] !== false).map(k => `${k}=${JSON.stringify(o[k])}`).join();
+
+/** The card, plus whatever really tells two copies apart (a card in a pile or in Hand carries no state). */
+function cardKey(g, c) {
+  let key = `${c.id}/${c.owner}/${c.zone}`;
+  if (!['arena', 'reserve', 'supports', 'kicks'].includes(c.zone)) return key;
+  key += `/${c.faceDown ? 'down' : ''}/${c.markers.map(m => `${m.v}:${m.src}`).sort()}`;
+  if (c.zone === 'kicks') return `${key}/${g.kickForce(c)}/${g.lastKick(c.owner) === c}/${flags(c, KICK_STATE)}`;
+  if (c.zone === 'supports') return `${key}/${flags(c, ['byEffectNight'])}`;
+  return `${key}/${g.isFighter(c)}/${flags(c.tmp, Object.keys(c.tmp).sort())}`;
+}
+
+/** Same key = same move for the same player facing the same question, whatever the world. */
+export function optionKey(g, who, req, o) {
+  const named = o.card || o.lieuIndex != null || o.dmgId; // then the trailing number of `id` is only a uid or a position
+  return [who, req.kind, req.title, named ? String(o.id).replace(/\d+$/, '') : o.id, o.card ? cardKey(g, o.card) : '',
+    o.lieuIndex ?? '', o.dmgId ?? '', o.countered ?? '', o.value ?? ''].join('|');
 }
 
 class ReachedMismatch extends Error {}
@@ -108,29 +135,32 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
       const heur = await rollout.ask(g, who, req);
       const r = withoutBlocked(req);
       if (!inTree || !searchTier(r)) return heur;
-      const ids = r.options.map(o => o.id);
-      for (const id of ids) {
-        let e = node.edges.get(id);
-        if (!e) node.edges.set(id, (e = { n: 0, w: 0, avail: 0, next: null }));
+      const groups = new Map(); // equivalent options share one edge
+      for (const o of r.options) { const k = optionKey(g, who, r, o); groups.get(k)?.push(o.id) ?? groups.set(k, [o.id]); }
+      const keys = [...groups.keys()], heurKey = keys.find(k => groups.get(k).includes(heur));
+      root.groups ??= groups; // the first searched decision is the root
+      for (const k of keys) {
+        let e = node.edges.get(k);
+        if (!e) node.edges.set(k, (e = { n: 0, w: 0, avail: 0, next: null }));
         e.avail++;
       }
-      const untried = ids.filter(id => node.edges.get(id).n === 0);
-      let id;
+      const untried = keys.filter(k => node.edges.get(k).n === 0);
+      let key;
       if (untried.length) {
-        id = untried.includes(heur) ? heur : untried[Math.floor(rnd() * untried.length)];
+        key = untried.includes(heurKey) ? heurKey : untried[Math.floor(rnd() * untried.length)];
         inTree = false;
       } else {
         let bestV = -Infinity;
-        for (const c of ids) {
-          const e = node.edges.get(c), m = e.w / e.n;
-          const v = (who === pid ? m : 1 - m) + C_UCB * Math.sqrt(Math.log(e.avail) / e.n) + (c === heur ? PRIOR / (e.n + 1) : 0);
-          if (v > bestV) { bestV = v; id = c; }
+        for (const k of keys) {
+          const e = node.edges.get(k), m = e.w / e.n;
+          const v = (who === pid ? m : 1 - m) + C_UCB * Math.sqrt(Math.log(e.avail) / e.n) + (k === heurKey ? PRIOR / (e.n + 1) : 0);
+          if (v > bestV) { bestV = v; key = k; }
         }
       }
-      const edge = node.edges.get(id);
+      const edge = node.edges.get(key);
       path.push(edge);
       if (inTree) node = edge.next ??= new Node();
-      return id;
+      return key === heurKey ? heur : groups.get(key)[0];
     },
   };
   const g = new Game({ decks: cfg.decks, names: ['A', 'B'], agents: [agent, agent], seed: cfg.seed, first: cfg.first });
@@ -147,10 +177,10 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
 
 /**
  * Cherche la meilleure option de la décision courante. S'arrête au budget de temps ou au plafond
- * d'itérations. Renvoie { stats: [{ id, n, w }], sims } — n = visites de l'option à la racine ;
+ * d'itérations. Renvoie { stats: [{ id, ids, n, w }], sims } — n = visites de l'option à la racine (`ids` : ses copies) ;
  * fusionnable entre plusieurs workers (chacun construit son arbre).
  */
-export async function search({ cfg, answers, pid, kind, optionIds, budgetMs, maxSims = Infinity, knowList, seed = 1, model = null, horizon = 1 }) {
+export async function search({ cfg, answers, pid, kind, budgetMs, maxSims = Infinity, knowList, seed = 1, model = null, horizon = 1 }) {
   const root = new Node(), rand = mulberry32(seed), t0 = now();
   let sims = 0;
   while (now() - t0 < budgetMs && sims < maxSims) {
@@ -159,21 +189,21 @@ export async function search({ cfg, answers, pid, kind, optionIds, budgetMs, max
     sims++;
     // Une option nettement devant, avec assez de visites : inutile d'insister
     if (sims >= 200 && sims % 20 === 0) {
-      const ns = optionIds.map(id => root.edges.get(id)?.n ?? 0).sort((a, b) => b - a);
-      if (ns[0] > 0.85 * sims) break;
+      if (Math.max(...[...root.edges.values()].map(e => e.n)) > 0.85 * sims) break;
     }
   }
-  return { stats: optionIds.map(id => { const e = root.edges.get(id); return { id, n: e?.n ?? 0, w: e?.w ?? 0 }; }), sims };
+  return { stats: [...root.groups ?? []].map(([k, ids]) => { const e = root.edges.get(k); return { id: ids[0], ids, n: e.n, w: e.w }; }), sims };
 }
 
-/** Choix final : l'option la plus visitée (statistiques éventuellement fusionnées). `fallback` départage. */
+/** Choix final : l'option la plus visitée (statistiques éventuellement fusionnées). `fallback` départage, et sert de copie si c'est la même option. */
 export function bestOf(stats, fallback) {
   const merged = new Map();
-  for (const s of stats) { const m = merged.get(s.id) ?? { id: s.id, n: 0, w: 0 }; m.n += s.n; m.w += s.w; merged.set(s.id, m); }
+  for (const s of stats) { const m = merged.get(s.id) ?? { id: s.id, ids: s.ids, n: 0, w: 0 }; m.n += s.n; m.w += s.w; merged.set(s.id, m); }
   const list = [...merged.values()].filter(s => s.n > 0);
   if (!list.length) return fallback;
-  const score = s => s.n + 0.5 * ((s.w + 1) / (s.n + 2)) + (s.id === fallback ? 0.01 : 0);
-  return list.reduce((a, b) => (score(b) > score(a) ? b : a)).id;
+  const score = s => s.n + 0.5 * ((s.w + 1) / (s.n + 2)) + (s.ids.includes(fallback) ? 0.01 : 0);
+  const best = list.reduce((a, b) => (score(b) > score(a) ? b : a));
+  return best.ids.includes(fallback) ? fallback : best.id;
 }
 
 /**
@@ -197,7 +227,7 @@ export class ExpertBot extends Bot {
     try {
       const stats = await this.runner({
         cfg: g.config, answers: [...g.s.answers], pid, kind: req.kind,
-        optionIds: r.options.map(o => o.id), budgetMs: this.budget[tier], maxSims: this.maxSims[tier], knowList: this.knowList, model: this.model, horizon: this.horizon,
+        budgetMs: this.budget[tier], maxSims: this.maxSims[tier], knowList: this.knowList, model: this.model, horizon: this.horizon,
       });
       const pick = bestOf(stats, heuristic);
       const lab = id => r.options.find(o => o.id === id)?.label ?? id;

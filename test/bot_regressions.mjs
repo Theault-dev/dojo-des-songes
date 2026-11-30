@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { Game, mulberry32 } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { LIEU_ACTIONS } from '../src/effects.js';
-import { determinize } from '../src/expert.js';
+import { determinize, search, bestOf, optionKey, VALUE_MODEL } from '../src/expert.js';
 import { CARDS, DECK_RULES } from '../src/data.js';
 
 const load = seed => JSON.parse(fs.readFileSync(new URL(`./fixtures/report-${seed}.json`, import.meta.url), 'utf8'));
@@ -87,6 +87,9 @@ for (const [name, n] of [['P1', 165], ['P2', 33]])
       assert.match(labelOf(req, await bot.ask(g, pid, req)), /^Rejoins-nous/);
     },
   });
+
+/** Runs a search on the decision `req` being asked, exactly as the Expert would. */
+const searchAt = (g, pid, req, opts = {}) => search({ cfg: g.config, answers: [...g.s.answers], pid, kind: req.kind, budgetMs: 60000, maxSims: 60, seed: 7, model: VALUE_MODEL, horizon: 1, ...opts });
 
 /** A game left in its initial state, with helpers to put cards where a test needs them. */
 function board(night = 3) {
@@ -196,6 +199,75 @@ TESTS['A5: guessed cards follow DECK_RULES.maxCopies, Persos included'] = () => 
     assert.equal(worlds[1], 1);
   },
 });
+
+// ── A6: semantic edges in the Expert tree ────────────────────
+TESTS['A6 P2 #15: two identical copies share one edge'] = () => replay('P2', {
+  async 15(g, pid, req) {
+    const { stats, sims } = await searchAt(g, pid, req);
+    const deb = req.options.filter(o => o.card?.id === 'DEBOITAGE').map(o => o.id);
+    assert.equal(deb.length, 2);
+    assert.equal(stats.length, req.options.length - 1);
+    const s = stats.filter(x => deb.includes(x.id));
+    assert.equal(s.length, 1);
+    assert.deepEqual(s[0].ids, deb);
+    assert.equal(stats.reduce((a, x) => a + x.n, 0), sims, 'every simulation is counted once');
+  },
+});
+TESTS['A6: an action keeps its key when its position changes'] = async () => {
+  const { g, add } = board();
+  const [a, b] = add(0, 'arena', 'SABBA', 'ISAAK1'), req = { kind: 'kickTurn', title: 't' };
+  const key = o => optionKey(g, 0, req, o);
+  assert.equal(key({ id: 'act:0', card: b, action: true }), key({ id: 'act:1', card: b, action: true }));
+  assert.notEqual(key({ id: 'act:0', card: a, action: true }), key({ id: 'act:0', card: b, action: true }));
+  assert.notEqual(key({ id: 'act:0', lieuIndex: 0 }), key({ id: 'act:0', lieuIndex: 1 }));
+  assert.equal(key({ id: 'd:0', dmgId: 'PUNCH', card: { ...a, id: 'PUNCH' } }), key({ id: 'd:1', dmgId: 'PUNCH', card: { ...a, id: 'PUNCH' } }));
+};
+TESTS['A6: two different cards on the same uid have two keys'] = async () => {
+  const { g, add } = board();
+  const [c] = add(1, 'hand', 'PUNCH'), o = { id: `kick:${c.uid}`, card: c }, req = { kind: 'kickTurn', title: 't' };
+  const before = optionKey(g, 1, req, o);
+  c.id = 'BOULE_FEU';
+  assert.notEqual(optionKey(g, 1, req, o), before);
+};
+TESTS['A6: player, decision and real state tell edges apart'] = async () => {
+  const { g, add } = board();
+  const pass = { id: 'pass' }, [x, y] = add(0, 'arena', 'SABBA', 'SABBA');
+  const key = (who, kind, o) => optionKey(g, who, { kind, title: 't' }, o);
+  assert.notEqual(key(0, 'kickTurn', pass), key(1, 'kickTurn', pass));
+  assert.notEqual(key(0, 'kickTurn', pass), key(0, 'window:combat', pass));
+  const kx = { id: x.uid, card: x }, ky = { id: y.uid, card: y };
+  assert.equal(key(0, 'target', kx), key(0, 'target', ky));
+  y.faceDown = true;
+  assert.notEqual(key(0, 'target', kx), key(0, 'target', ky), 'face down');
+  y.faceDown = false; y.markers.push({ v: 1, src: 0 });
+  assert.notEqual(key(0, 'target', kx), key(0, 'target', ky), 'markers');
+  assert.notEqual(key(0, 'x', { id: 'top', card: x }), key(0, 'x', { id: 'bottom', card: x }), 'two answers about one card');
+  // A Kick taken back to the Hand keeps stale combat fields: it is still the same card
+  const [p, q] = add(0, 'hand', 'PUNCH', 'PUNCH');
+  Object.assign(q, { base: 0, rang: 'B', countered: true });
+  assert.equal(key(0, 'kickTurn', { id: `kick:${p.uid}`, card: p }), key(0, 'kickTurn', { id: `kick:${q.uid}`, card: q }));
+};
+TESTS['A6 P2 #30: searching its own Songe, an option is the same card in every world'] = () => replay('P2', {
+  async 30(g, pid, req) {
+    assert.equal(req.kind, 'search');
+    const ids = req.options.map(o => [o.id, o.card.id]);
+    const order = new Set();
+    for (let s = 0; s < 20; s++) {
+      const w = { s: structuredClone({ ...g.s, trace: [], log: [] }), p: q => w.s.players[q], side: () => null };
+      determinize(w, pid, mulberry32(s), null);
+      const songe = w.p(pid).songe;
+      order.add(songe.map(c => c.uid).join());
+      assert.deepEqual(ids, ids.map(([uid]) => [uid, songe.find(c => c.uid === uid).id]));
+    }
+    assert.ok(order.size > 15, 'the order is still unknown');
+  },
+});
+TESTS['A6: bestOf merges workers and returns the heuristic copy of the best edge'] = async () => {
+  const st = (id, n, w, ids = [id]) => ({ id, n, w, ids });
+  assert.equal(bestOf([st('kick:1', 5, 3, ['kick:1', 'kick:2']), st('pass', 6, 3), st('kick:1', 5, 3, ['kick:1', 'kick:2'])], 'kick:2'), 'kick:2');
+  assert.equal(bestOf([st('kick:1', 5, 3, ['kick:1', 'kick:2']), st('pass', 3, 1)], 'pass'), 'kick:1');
+  assert.equal(bestOf([], 'pass'), 'pass');
+};
 
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
