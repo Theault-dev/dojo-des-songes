@@ -31,7 +31,7 @@ async function provoc(g, pid) {
   if (!mine.length || !theirs.length) { g.log("Provoc' impossible.", pid); return; }
   g.p(pid).provocUsed = true;
   const a = await g.chooseCard(pid, 'provocFighter', "Provoc' : votre Perso « Titan »", mine);
-  const b = await g.chooseCard(pid, 'provocTarget', "Provoc' : le Perso adverse", theirs);
+  const b = await g.chooseCard(pid, 'provocTarget', "Provoc' : le Perso adverse", theirs, { ctx: { fighter: a.uid } });
   await g.runCombat(pid, a, b, { provoc: true });
 }
 const provocBlocked = (g, pid) => {
@@ -373,7 +373,7 @@ export const PERSO_ACTIONS = {
 function fireMates(g, pid, self) {
   return g.visibleArena(pid).filter(x => x !== self && !g.fanboyLocked(x) && g.hasKw(x, 'FEU') && g.def(x).cls === 'VOYAGEUR');
 }
-function teleportCands(g, pid) {
+export function teleportCands(g, pid) {
   const p = g.p(pid);
   // Aura ≤ 2, ou ≤ numéro de la nuit pour un Perso « Indomptables » (Team Puissance des Indomptables)
   return [...p.reserve, ...p.groupe].filter(x => !x.faceDown
@@ -531,6 +531,7 @@ const lookTop = async (g, pid, n) => {
   const p = g.p(pid);
   const top = p.songe.slice(-n).reverse();
   for (const c of top) {
+    c.seenBy = [...new Set([...c.seenBy ?? [], pid])];
     const ans = await g.chooseOption(pid, 'topBottom', `${g.label(c)} : où la remettre dans votre Songe ?`, [
       { id: 'top', label: 'Au-dessus du Songe (vous la piocherez bientôt)', card: c }, { id: 'bottom', label: 'En dessous du Songe (elle s’éloigne)', card: c }]);
     if (ans === 'bottom') { p.songe.splice(p.songe.indexOf(c), 1); p.songe.unshift(c); }
@@ -568,7 +569,7 @@ export const LIEU_ACTIONS = {
   ],
   CRANE: [
     { run: (g, pid) => g.draw(pid, 1) },
-    { can: (g, pid) => g.ownKicks(pid).every(k => !k.markers.length),
+    { can: (g, pid) => g.ownKicks(pid).every(k => !k.markers.length && !g.contMarkers(k).some(m => m.v)),
       blocked: (g, pid) => need(nonBaseKicks(g, pid).length, 'aucun Kick non « Base » posé'),
       run: async (g, pid) => {
         const k = await g.chooseCard(pid, 'boostOwn', 'Kick non « Base » qui reçoit +1', nonBaseKicks(g, pid));
@@ -594,6 +595,8 @@ export const LIEU_ACTIONS = {
     { blocked: (g, pid) => need(g.p(pid).groupe.length, 'le Groupe est vide'),
       run: async (g, pid) => {
         const p = g.p(pid), top = p.groupe[p.groupe.length - 1];
+        if (!top) return;
+        top.seenBy = [pid];
         const ans = await g.chooseOption(pid, 'topBottomGroupe', `1ʳᵉ carte de votre Groupe : ${g.label(top)}. Où la mettre ?`, [
           { id: 'top', label: 'La laisser au-dessus du Groupe (recrutée au prochain Crépuscule)', card: top },
           { id: 'bottom', label: 'La mettre en dessous du Groupe', card: top }]);
@@ -876,6 +879,7 @@ export async function onKickPosed(g, pid, k) {
       const top = g.p(pid).songe[g.p(pid).songe.length - 1];
       if (!top) break;
       const x = g.def(top).force ?? 0;
+      top.seenBy = [0, 1]; // revealed, and it stays on top
       g.log(`${g.pname(pid)} révèle ${g.label(top)} (${x}).`, pid);
       if (x) g.addMarker(k, x, pid);
       break;
@@ -1191,7 +1195,7 @@ export function availableDamages(g, w) {
       apply: async target => { if (onTarget && target?.zone === 'arena') await onTarget(target); if (spec.extra) await spec.extra(g, w, target); } };
   };
   for (const k of g.ownKicks(w))
-    if (g.def(k).abType === 'DÉGÂT' && g.kickCondMet(k) && !k.countered && !k.silenced && DAMAGES[k.id]) out.push(mk(k.id, g.def(k).name, k));
+    if (g.def(k).abType === 'DÉGÂT' && g.kickCondMet(k, g.s.combat.tieKw?.[w]) && !k.countered && !k.silenced && DAMAGES[k.id]) out.push(mk(k.id, g.def(k).name, k));
   const f = g.fighter(w), sd = g.side(w);
   if (f && sd.comboActive && g.def(f).abType === 'DÉGÂT' && DAMAGES[f.id]) out.push(mk(f.id, `${g.def(f).name} — ${g.def(f).sub}`, f));
   const batte = g.hasSupport(w, 'BATTE');

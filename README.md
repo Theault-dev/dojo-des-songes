@@ -22,6 +22,10 @@ Site statique pour jouer à Dreamland TCG contre des bots (Débutant heuristique
 | `index.src.html` | Gabarit HTML + CSS (`/*BUNDLE*/`, `MAT_DATA_URI`) |
 | `build.mjs` | Assemble tout en `dist/index.html` (site public) et `dist-artifact.html` (claude.ai) (modules → IIFE, worker Expert en blob) |
 | `test/replay.mjs`, `test/decks.mjs` | Rejeu d'un rapport de diagnostic ; decks de test (dont J1) |
+| `test/bot_regressions.mjs`, `test/fixtures/` | Régressions des bots sur deux rapports réels (enregistrés avant la correction de Puzzle Village) |
+| `tools/expert/probe.mjs` | Relance la recherche de l'Expert sur une décision d'un rapport (graines, budgets) |
+| `tools/expert/paired.mjs` | Compare les options d'une décision sur des parties appariées (suite jouée par le bot ou par la recherche) |
+| `tools/duel.mjs` | Ancien bot heuristique contre nouveau, donnes échangées, decks de `decks/ref/` ou deck d'un rapport |
 
 `assets/mat.webp` (tapis, binaire) n'est pas stocké ici : sans lui, `build.mjs` utilise un aplat (`MAT_COLOR`, défaut `#1b2147`). La version publiée utilise le tapis (image fournie par Théault) ; pour rebâtir à l'identique il faut ce fichier.
 
@@ -37,6 +41,12 @@ Mesures sous Node (parties automatiques, decks aléatoires d'archétypes, 120 si
 - **Entrée dans l'Arène** : valeur = Aura + Combo + capacité utile (`ENTRY_ABILITY`) × nuits restantes. Jerzey entre en nuit 1 dans 100 % des parties (43 % avant).
 - **Baston** : le risque d'un dégât adverse est chiffré sur toute l'Arène (Asmodheus renvoie le combattant et chaque Perso d'Aura ≤), via `damageValue(g, w, id, cible)`. La Main adverse n'est plus lue : a priori de 0,5 Kick de dégât. La Puissance d'un adversaire à Main inconnue est mise à l'échelle sur ce qu'il a réellement produit (`g.s.fights`, `scaleOf`, borné 0,8–2).
 - Mesures : miroir J1 contre l'ancien bot ≈ 50 % (pas de gain mesurable bot contre bot, la correction vise les adversaires plus forts que le bot) ; scénario de la nuit 5 du rapport : face à un adversaire ayant déjà montré 23 à Aura 4, le bot passe sa Baston au lieu de combattre avec Asmodheus.
+
+## Bots : corrections et mesures (30/11/2026)
+- **Expert** : options cherchées par clé sémantique (exemplaires identiques fusionnés, cartes vues `seenBy` gardées à leur place). `withoutWasted` retire de la recherche des coups presque toujours perdus, jamais la réponse de l'heuristique ni les choix d'un humain : entrer sans personne à faire entrer, Perso qui partage son nom sans gain, Sabba avant le premier Kick (sauf contre « Glace »), Fan Boy sans cible utile, Soutenir sans Soutien ou avant la recherche du Lieu. Le rapport donne, pour chaque décision cherchée, le palier, les simulations, les visites et `w/n` par option.
+- **Heuristique** : Puissance adverse bornée par la taille publique de la Main (`kickCards`), cible de Fan Boy, Téléportation d'Isaak si le gain net est positif (`isaakGain`), pas de Kick dans un combat perdu sauf effet durable (`hopeless`, `lastingKick`).
+- **Mesures du bot simple** (`tools/duel.mjs`, avant ces changements → après) : 54,4 % ± 0,8 sur les decks de référence (4000 parties), 58,7 % ± 0,9 avec le deck Titan du rapport (5040 parties). Ces chiffres ne prouvent rien sur l'Expert. Expert contre Expert : 53,2 % ± 3,3 sur 476 parties à budget réduit (60/40/30 simulations), dans la marge : pas de gain démontré.
+- **Écartés ou reportés** : pondération de `deckCardValue` par la probabilité de combattre et les Teams (49,2 % ± 0,9, aucun gain) ; garde-fou « ne quitter l'heuristique qu'avec une marge » (reporté, les mesures ne montrent pas de manque de simulations) ; préférer un Kick au dégât utilisable (parties appariées : aucun avantage mesuré).
 
 ## Rapport de diagnostic (24/11/2026)
 Bouton **Rapport** dans le panneau Journal : copie (ou télécharge) un JSON `{ config, answers, result, trace, log }`. `trace` (hors journal de partie) contient chaque décision (`#n joueur type → choix`), les raisons du bot (`↳ paires`, `entrée`, `passe`, écarts de l'Expert) et l'état complet (Arène, Réserve, Main) au début de chaque nuit et de chaque combat. Rejeu : `node test/replay.mjs rapport.json` vérifie que `config + answers` reproduisent la partie à l'identique puis imprime le suivi. Le suivi n'est actif que dans la vraie partie (`trace: true`), pas dans les mondes simulés de l'Expert.

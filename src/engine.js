@@ -214,7 +214,11 @@ export class Game {
   }
 
   // ── Mouvements de cartes ──────────────────────────────────
+  /**
+   * `seenBy` (players): this card of a pile was shown, so its place is known until it moves or the pile is shuffled.
+   */
   remove(card) {
+    delete card.seenBy;
     if (card.zone === 'kicks') {
       const sd = this.s.combat?.sides[card.owner];
       if (sd) sd.kicks = sd.kicks.filter(k => k !== card);
@@ -285,6 +289,7 @@ export class Game {
   discard(card) { this.put(card, 'fosse'); }
 
   shuffle(arr) {
+    for (const c of arr) delete c.seenBy;
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(this.rand() * (i + 1));
       [arr[i], arr[j]] = [arr[j], arr[i]];
@@ -299,6 +304,7 @@ export class Game {
     for (let i = 0; i < n; i++) {
       if (!p.songe.length) { this.reshuffle(pid); break; }
       const c = p.songe.pop();
+      delete c.seenBy;
       c.zone = 'hand';
       p.hand.push(c);
       drawn++;
@@ -534,12 +540,12 @@ export class Game {
   lastKick(pid) { const ks = this.ownKicks(pid); return ks[ks.length - 1] ?? null; }
 
   /** Le combattant remplit la condition de mot-clé du Kick. */
-  kickCondMet(k) {
+  kickCondMet(k, fighterKw = null) {
     const d = this.def(k);
     if (d.kw.includes('BASE')) return true;
     const f = this.fighter(k.owner);
     if (!f) return false;
-    const kw = this.keywords(f);
+    const kw = fighterKw ?? this.keywords(f);
     return d.kw.some(x => kw.includes(x));
   }
   kickActive(k) { return !k.countered && !k.silenced && this.kickCondMet(k); }
@@ -878,7 +884,7 @@ export class Game {
     if (mine.length && theirs.length) {
       const f = await this.chooseCard(pid, 'bastonFighter', 'Baston : choisissez votre combattant (ou passez)', mine, { optional: true });
       if (f) {
-        const t = await this.chooseCard(pid, 'bastonTarget', 'Choisissez le combattant adverse', this.targetCandidates(pid));
+        const t = await this.chooseCard(pid, 'bastonTarget', 'Choisissez le combattant adverse', this.targetCandidates(pid), { ctx: { fighter: f.uid } });
         await this.runCombat(pid, f, t);
         launched = true;
       } else this.log(`${p.name} passe sa Baston.`, pid);
@@ -990,6 +996,8 @@ export class Game {
     c.stage = 'Fin du combat';
     await FX.endOfCombatTriggers(this, att);
     await this.window('finCombat', [att, def]);
+    // Tie (3.2): the 2nd damage resolves even if the 1st one flips or removes the fighter, so its keywords are kept
+    if (pa === pb) c.tieKw = Object.fromEntries(winners.map(w => [w, this.keywords(this.fighter(w))]));
     for (const w of winners) await this.damageStep(w, pa === pb);
     await FX.afterDamageTriggers(this, att);
 
