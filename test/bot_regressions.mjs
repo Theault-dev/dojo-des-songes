@@ -479,6 +479,25 @@ TESTS['C3: Fan Boy watches a Perso whose ability he blocks, and is kept for late
   assert.ok(!(await kept(g, 0, crep)).some(o => o.card), 'no thinking wasted on it');
 };
 
+// ── C4: Isaak's Téléportation at Crépuscule ──────────────────
+TESTS['C4: Isaak teleports only for a positive net gain'] = async () => {
+  const { g, add } = board(4);
+  g.agents = [];
+  const [isaak] = add(0, 'arena', 'ISAAK2');
+  const crep = { kind: 'crepuscule', min: 1, max: 1, title: '', options: [{ id: 'act:0', label: 'Isaak', card: isaak }, { id: 'enter', label: '' }, { id: 'end', label: '' }] };
+  const ask = () => new Bot().ask(g, 0, crep);
+  add(0, 'groupe', 'LOCKI');
+  assert.equal(await ask(), 'end', 'an Aura 2 for an Aura 2');
+  g.p(0).teams.add('INDOMPTABLES');
+  const [maniac] = add(0, 'groupe', 'MANIAC4');
+  assert.equal(await ask(), 'act:0', 'Maniac 4 from the Groupe');
+  g.p(0).groupe = []; g.p(0).reserve = [maniac];
+  assert.equal(await ask(), 'enter', 'he can enter by himself');
+  add(0, 'arena', 'MANIAC4'); g.p(0).reserve = []; g.p(0).groupe = [maniac];
+  assert.equal(await ask(), 'end', 'same name already there');
+  assert.ok(g.p(0).arena.includes(isaak) && g.p(0).arena.length === 2, 'the evaluation leaves the board untouched');
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

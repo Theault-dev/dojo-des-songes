@@ -373,7 +373,7 @@ export const PERSO_ACTIONS = {
 function fireMates(g, pid, self) {
   return g.visibleArena(pid).filter(x => x !== self && !g.fanboyLocked(x) && g.hasKw(x, 'FEU') && g.def(x).cls === 'VOYAGEUR');
 }
-function teleportCands(g, pid) {
+export function teleportCands(g, pid) {
   const p = g.p(pid);
   // Aura ≤ 2, ou ≤ numéro de la nuit pour un Perso « Indomptables » (Team Puissance des Indomptables)
   return [...p.reserve, ...p.groupe].filter(x => !x.faceDown

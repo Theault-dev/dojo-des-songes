@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import { comboSatisfied, NIGHTS } from './engine.js';
 import { sharesName, TEAMS } from './data.js';
-import { PERSO_ACTIONS } from './effects.js';
+import { PERSO_ACTIONS, teleportCands } from './effects.js';
 
 const SUPPORT_PRIORITY = {
   FOUTEURS: 9, ART_DESTRUCTION: 8, SURVIVRE: 8, DANSE_KILL: 7, INDOMPTABLES: 8, FIESTA: 6, IMPERIAL_VEGA: 4,
@@ -331,6 +331,8 @@ export class Bot {
     }
     const volt = byCard('CITY_VOLT');
     if (volt && g.visibleArena(1 - pid).some(c => g.aura(c) >= 2)) return volt.id;
+    const isaak = byCard('ISAAK2');
+    if (isaak && this.isaakGain(g, pid, isaak.card, req.options.some(o => o.id === 'enter')) > 0) return isaak.id;
     const austin = byCard('AUSTIN');
     if (austin && p.reserve.some(c => g.aura(c) === n + 1 && g.aura(c) >= 3)) return austin.id;
     const boro = byCard('BORO');
@@ -364,6 +366,25 @@ export class Bot {
     if (req.options.some(o => o.id === 'support') && this.supportPick(g, pid).length) return 'support';
     if (req.options.some(o => o.id === 'enter') && this.enterPick(g, pid).length) return 'enter';
     return 'end';
+  }
+
+  /** Net value of Isaak's Téléportation: what he leaves, what enters, and the entries still possible before and after. */
+  isaakGain(g, pid, isaak, canEnter) {
+    const p = g.p(pid), { arena, reserve } = p, n = g.s.night;
+    const entry = () => (canEnter ? (this.enterPick(g, pid), this.lastEntry.bestV) : 0);
+    const before = this.entryValue(g, isaak, n) + entry();
+    try {
+      p.arena = arena.filter(c => c !== isaak);
+      const without = p.arena;
+      return Math.max(...teleportCands(g, pid).filter(c => c.id !== 'ISAAK2').map(c => {
+        p.arena = without; p.reserve = reserve;
+        const v = this.entryGain(g, pid, c, n);
+        const same = g.visibleArena(pid).filter(x => sharesName(g.def(x), g.def(c)));
+        p.arena = [...without.filter(x => !same.includes(x)), c];
+        p.reserve = [...reserve.filter(x => x !== c), ...same];
+        return v + entry() - before;
+      }), -Infinity);
+    } finally { Object.assign(p, { arena, reserve }); }
   }
 
   /** Opposing Persos whose ability Fan Boy really blocks. */
