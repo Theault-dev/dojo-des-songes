@@ -1,4 +1,4 @@
-// Assemble les modules en une seule page autonome : dist/index.html
+// Assemble les modules en une seule page autonome : dist/index.html (site public), dist-artifact.html (claude.ai)
 // Chaque module devient une IIFE qui renvoie ses exports ; les imports deviennent des déstructurations.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 
@@ -31,7 +31,12 @@ const mat = existsSync(matFile)
 const html = readFileSync(new URL('./index.src.html', import.meta.url), 'utf8').replace('/*BUNDLE*/', () => bundle).replace('MAT_DATA_URI', () => mat)
   .replace('</style>', () => `${readFileSync(new URL('./src/mobile.css', import.meta.url), 'utf8')}\n</style>`); // mobile.css en dernier
 mkdirSync(new URL('./dist/', import.meta.url), { recursive: true });
-writeFileSync(new URL('./dist/index.html', import.meta.url), html);
+// claude.ai enrobe lui-même la page (doctype, viewport, remise à zéro) : l'artifact reçoit le fragment nu,
+// le site public le même enrobage, sans quoi les téléphones affichent la page en grand écran réduit.
+const SKELETON = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+  + '<style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0}img{max-width:100%}[hidden]:not([hidden="until-found" i]){display:none!important}</style></head><body>\n';
+writeFileSync(new URL('./dist/index.html', import.meta.url), `${SKELETON}${html}\n</body></html>\n`);
+writeFileSync(new URL('./dist-artifact.html', import.meta.url), html);
 console.log(`dist/index.html : ${(html.length / 1024).toFixed(1)} Ko${existsSync(matFile) ? '' : ' (tapis : aplat, assets/mat.webp absent)'}`);
 
 // Pages légales statiques, servies telles quelles par nginx (/conditions, /confidentialite).
