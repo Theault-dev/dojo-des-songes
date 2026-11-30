@@ -104,6 +104,14 @@ assert.ok(endA && endB, 'écran de fin');
 assert.match(A.document.querySelector('.end .hint')?.textContent ?? '', /Mélange vérifié/);
 assert.ok(checked, 'vérifications en cours de partie');
 // Retour à l'accueil, puis abandon d'une seconde partie
+// Journal complet pour les deux joueurs, rapport (graine, decks) pour aucun
+for (const w of [A, B]) {
+  w.document.querySelector('.end [data-act=full-log]').click();
+  assert.ok(w.__dojo.game.s.log.some(l => /Nuit 1/.test(l.text)) && w.__dojo.game.s.log.length > 20, 'journal depuis la première nuit');
+  assert.equal(w.document.querySelector('#modal .log.full').children.length, w.__dojo.game.s.log.length, 'journal complet');
+  assert.ok(!w.document.querySelector('[data-act=report]'), 'pas de rapport en PvP');
+  w.document.querySelector('.modal [data-act=close]').click();
+}
 A.document.querySelector('.end [data-act=menu-now]').click();
 await until(() => A.document.querySelector('[data-act=pvp-create]'), 3000, 'accueil');
 A.document.querySelector('[data-act=pvp-create]').click();

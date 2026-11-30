@@ -331,6 +331,30 @@ class UI {
     this.renderModal();
   }
 
+  /** Journal complet en texte brut, à copier ou à enregistrer. */
+  logText() { return this.game.s.log.map(l => (l.text.startsWith('══') ? `\n${l.text}` : l.text)).join('\n').trim(); }
+
+  async downloadLog() {
+    const m = this.modal;
+    try { await this.downloads.save({ filename: 'dojo-journal.txt', data: this.logText() }); m.note = 'Fichier enregistré.'; }
+    catch (e) { m.note = e?.code === 'declined' ? 'Téléchargement annulé.' : 'Téléchargement impossible : copiez le texte à la place.'; }
+    this.renderModal();
+  }
+
+  async copyLog() {
+    const m = this.modal, text = this.logText();
+    try { await navigator.clipboard.writeText(text); m.note = 'Journal copié.'; }
+    catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.append(ta);
+      ta.select();
+      m.note = document.execCommand?.('copy') ? 'Journal copié.' : 'Copie impossible dans ce navigateur.';
+      ta.remove();
+    }
+    this.renderModal();
+  }
+
   async copyExport() {
     const ta = $('#export-text');
     try { await navigator.clipboard.writeText(ta.value); this.modal.note = 'Liste copiée.'; }
@@ -634,7 +658,10 @@ class UI {
         case 'rules': this.openModal('rules'); return;
         case 'pile': this.openModal('pile', { pid: +t.dataset.pid, zone: t.dataset.zone }); return;
         case 'close': this.closeModal(); return;
-        case 'logf': this.logFilter = t.dataset.f; this.render(); return;
+        case 'logf': this.logFilter = t.dataset.f; this.render(); if (this.modal?.type === 'log') this.renderModal(); return;
+        case 'full-log': this.logFilter = 'all'; this.renderLog(); this.openModal('log'); return;
+        case 'copy-log': this.copyLog(); return;
+        case 'dl-log': this.downloadLog(); return;
         case 'report': this.openModal('report'); return;
         case 'toggle-log': document.body.classList.toggle('log-open'); return;
       }
@@ -1239,13 +1266,18 @@ class UI {
       </article>`;
   }
 
-  renderLog() {
+  /** Lignes du journal, selon le filtre choisi (Tout, Combats, Vous). */
+  logHTML(max = Infinity) {
     const g = this.game;
     const cls = t => t.startsWith('── ') ? 'l-phase' : /^Combo/.test(t) ? 'k-combo' : /inflige le dégât/.test(t) ? 'k-dmg' : /Renommée/.test(t) ? 'k-fame' : /contre|contré/i.test(t) ? 'k-counter' : '';
     const fightRx = / affronte |Dénouement|pose |Combo|dégât|victoire|contre/;
-    const lines = g.s.log.filter(l => this.logFilter === 'all' || l.text.startsWith('══') || l.text.startsWith('── ') || (this.logFilter === 'me' ? l.pid === HUMAN : fightRx.test(l.text))).slice(-200);
+    const lines = g.s.log.filter(l => this.logFilter === 'all' || l.text.startsWith('══') || l.text.startsWith('── ') || (this.logFilter === 'me' ? l.pid === HUMAN : fightRx.test(l.text)));
+    return lines.slice(-max).map(l => `<li class="${l.pid === HUMAN ? 'l-me' : l.pid === BOT ? 'l-bot' : 'l-sys'} ${l.text.startsWith('══') ? 'l-night' : cls(l.text)}">${esc(l.text.replace(/══/g, '').replace(/^── /, '').trim())}</li>`).join('');
+  }
+
+  renderLog() {
     const log = $('#log');
-    log.innerHTML = lines.map(l => `<li class="${l.pid === HUMAN ? 'l-me' : l.pid === BOT ? 'l-bot' : 'l-sys'} ${l.text.startsWith('══') ? 'l-night' : cls(l.text)}">${esc(l.text.replace(/══/g, '').replace(/^── /, '').trim())}</li>`).join('');
+    log.innerHTML = this.logHTML(200);
     log.scrollTop = log.scrollHeight;
     document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.f === this.logFilter));
   }
@@ -1285,6 +1317,13 @@ class UI {
         <textarea id="export-text" rows="14" readonly>${esc(this.exportText(m.ids))}</textarea>
         ${m.note ? `<p class="hint good">${esc(m.note)}</p>` : ''}
         <div class="buttons"><button class="btn primary" data-act="copy-export">Copier</button>${this.downloads ? '<button class="btn" data-act="dl-export">Télécharger (.txt)</button>' : ''}<button class="btn ghost" data-act="close">Fermer</button></div>`;
+    }
+    if (m.type === 'log') {
+      inner = `<h2>Journal de la partie</h2>
+        <div class="tabs">${[['all', 'Tout'], ['fight', 'Combats'], ['me', 'Vous']].map(([f, l]) => `<button data-act="logf" data-f="${f}" class="tab ${f === this.logFilter ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <ol class="log full" tabindex="0">${this.logHTML()}</ol>
+        ${m.note ? `<p class="hint good">${esc(m.note)}</p>` : ''}
+        <div class="buttons"><button class="btn primary" data-act="copy-log">Copier</button>${this.downloads ? '<button class="btn" data-act="dl-log">Télécharger (.txt)</button>' : ''}<button class="btn ghost" data-act="close">Fermer</button></div>`;
     }
     if (m.type === 'report') {
       inner = `<h2>Rapport de diagnostic</h2>
@@ -1516,7 +1555,7 @@ class UI {
           <div><dt>Dégâts infligés</dt><dd>${s.dmg[0]} — ${s.dmg[1]}</dd></div>
           <div><dt>Contres</dt><dd>${s.counters[0]} — ${s.counters[1]}</dd></div>
         </dl>
-        <div class="buttons">${this.online ? '<button class="btn primary" data-act="menu-now">Retour à l\'accueil</button>' : '<button class="btn primary" data-act="rematch">Rejouer</button><button class="btn" data-act="report" title="Rapport de diagnostic : partie rejouable + décisions du bot">Rapport</button><button class="btn ghost" data-act="menu-now">Changer de decks</button>'}</div>
+        <div class="buttons">${this.online ? '<button class="btn primary" data-act="menu-now">Retour à l\'accueil</button><button class="btn" data-act="full-log" title="Revoir toute la partie, coup par coup">Journal</button>' : '<button class="btn primary" data-act="rematch">Rejouer</button><button class="btn" data-act="full-log" title="Revoir toute la partie, coup par coup">Journal</button><button class="btn" data-act="report" title="Rapport de diagnostic : partie rejouable + décisions du bot">Rapport</button><button class="btn ghost" data-act="menu-now">Changer de decks</button>'}</div>
       </div>`;
     document.querySelector('.game').appendChild(el);
     if (r.winner === HUMAN) { this.particles.confetti(['#ffb44c', FAM_COLOR[deckFamily(g.p(HUMAN).deck)], '#fff', '#c08bff']); this.sound.play('combo'); }
