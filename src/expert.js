@@ -139,8 +139,9 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
         stopNight = g.s.night + horizon;
       } else if (g.s.night >= stopNight) throw new Truncated(predict(model, features(g, pid)));
       const heur = await rollout.ask(g, who, req);
-      const r = withoutBlocked(req);
-      if (!inTree || !searchTier(r)) return heur;
+      if (!inTree) return heur;
+      const r = rollout.withoutWasted(g, who, withoutBlocked(req), heur);
+      if (!searchTier(r)) return heur;
       const groups = new Map(); // equivalent options share one edge
       for (const o of r.options) { const k = optionKey(g, who, r, o); groups.get(k)?.push(o.id) ?? groups.set(k, [o.id]); }
       const keys = [...groups.keys()], heurKey = keys.find(k => groups.get(k).includes(heur));
@@ -230,9 +231,9 @@ export class ExpertBot extends Bot {
   }
 
   async ask(g, pid, req) {
-    const r = withoutBlocked(req);
-    const tier = searchTier(r);
     const heuristic = await super.ask(g, pid, req);
+    const r = this.withoutWasted(g, pid, withoutBlocked(req), heuristic);
+    const tier = searchTier(r);
     if (!tier || !g.config) return heuristic;
     this.onThink?.(true, tier);
     try {

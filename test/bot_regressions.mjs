@@ -423,6 +423,30 @@ TESTS['B1 P2 #15: the trace gives tier, total and n, w/n per option, even when t
   },
 });
 
+// ── B4: moves the Expert does not search ─────────────────────
+const kept = async (g, pid, req) => { const b = new Bot(), h = await b.ask(g, pid, req); return b.withoutWasted(g, pid, req, h).options; };
+TESTS['B4 P1 #124: an entry that sends a better Perso away is not searched'] = () => replay('P1', {
+  async 124(g, pid, req) {
+    const opts = await kept(g, pid, req);
+    assert.ok(!opts.some(o => o.card.id === 'MANIAC1') && opts.some(o => o.card.id === 'LOCKI'), opts.map(o => o.label).join());
+  },
+});
+TESTS['B4: entering nobody is not searched, a useful entry still is'] = async () => {
+  const { g, add } = board(5);
+  add(0, 'arena', 'MANIAC4'); add(0, 'reserve', 'MANIAC1');
+  const req = { kind: 'crepuscule', min: 1, max: 1, title: '', options: [{ id: 'enter', label: '' }, { id: 'support', label: '' }, { id: 'end', label: '' }] };
+  assert.ok(!(await kept(g, 0, req)).some(o => o.id === 'enter'));
+  add(0, 'reserve', 'LOCKI');
+  assert.ok((await kept(g, 0, req)).some(o => o.id === 'enter'));
+};
+TESTS['B4: the answer of the heuristic is never dropped'] = async () => {
+  const { g, add } = board(5);
+  add(0, 'arena', 'MANIAC4');
+  const [m] = add(0, 'reserve', 'MANIAC1');
+  const req = { kind: 'teleport', min: 1, max: 1, title: '', options: [{ id: m.uid, label: '', card: m }] };
+  assert.equal(new Bot().withoutWasted(g, 0, req, m.uid).options.length, 1);
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

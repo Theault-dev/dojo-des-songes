@@ -722,6 +722,25 @@ export class Bot {
     return useful ? act.id : 'pass';
   }
 
+  /**
+   * Moves that are almost always wasted: `expert.js` does not search them (a human may still play them).
+   * The answer `keep` of the heuristic is never dropped.
+   */
+  withoutWasted(g, pid, req, keep) {
+    const wasted = o => {
+      if (o.id === keep) return false;
+      switch (req.kind) {
+        case 'crepuscule': return o.id === 'enter' && !this.enterPick(g, pid).length;
+        // A Perso that leaves at once, or sends a better one away (R40)
+        case 'teleport': return !!o.card && !req.title.startsWith('Échanger') && g.visibleArena(pid).some(x => x !== o.card && sharesName(g.def(x), g.def(o.card)))
+          && this.teleportGain(g, pid, req, o.card) <= 0;
+      }
+      return false;
+    };
+    const options = req.options.filter(o => !wasted(o));
+    return options.length === req.options.length ? req : { ...req, options };
+  }
+
   // ── Contres ───────────────────────────────────────────────
   counter(g, pid, req) {
     const ev = req.options[0].ev;
@@ -847,15 +866,16 @@ export class Bot {
   takeBack(g, pid, req) { return this.pick(g, req, c => g.def(c).force); }
   protect(g, pid, req) { return this.pick(g, req, c => g.aura(c)); }
   recruitPick(g, pid, req) { return this.pick(g, req, c => g.def(c).aura - (c.id === 'BORO' ? 10 : 0)); }
+  teleportGain(g, pid, req, c) {
+    const swapped = req.title.startsWith('Échanger') ? g.fighter(pid) : null; // Sauvé in extremis: this one leaves
+    if (g.s.phase === 'Fin de la nuit') return this.finNuitGain(g, pid, c);
+    let v = this.entryGain(g, pid, c, g.s.night);
+    if (swapped && !sharesName(g.def(swapped), g.def(c))) v -= this.entryValue(g, swapped, g.s.night);
+    return v - (c.id === 'ISAAK2' ? 0.1 : 0); // Isaak bringing himself back changes nothing
+  }
   /** A Perso enters the Arena through an effect: best net gain (R40), or nobody if it is optional and useless. */
   teleport(g, pid, req) {
-    const swapped = req.title.startsWith('Échanger') ? g.fighter(pid) : null; // Sauvé in extremis: this one leaves
-    const gain = c => {
-      if (g.s.phase === 'Fin de la nuit') return this.finNuitGain(g, pid, c);
-      let v = this.entryGain(g, pid, c, g.s.night);
-      if (swapped && !sharesName(g.def(swapped), g.def(c))) v -= this.entryValue(g, swapped, g.s.night);
-      return v - (c.id === 'ISAAK2' ? 0.1 : 0); // Isaak bringing himself back changes nothing
-    };
+    const gain = c => this.teleportGain(g, pid, req, c);
     if (req.options.some(o => o.id === 'none') && !req.options.some(o => o.card && gain(o.card) > 0)) return 'none';
     return this.pick(g, req, gain);
   }
