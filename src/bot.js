@@ -267,10 +267,11 @@ export class Bot {
     const rest = g.p(pid).songe;
     const avg = rest.length ? rest.reduce((a, c) => a + val(c), 0) / rest.length : 0;
     const scored = options.map(o => ({ o, v: val(o.card) }));
-    let out = scored.filter(x => x.v < avg - MULL_MARGIN);
+    const out = scored.filter(x => x.v < avg - MULL_MARGIN);
     // Il faut de quoi poser quelques Kicks : on ne garde pas une Main sans Kick jouable
-    const kicksKept = scored.filter(x => g.def(x.o.card).type === 'K' && !out.includes(x)).length;
-    if (kicksKept < 3) out = scored.filter(x => g.def(x.o.card).type !== 'K' || x.v < avg - MULL_MARGIN);
+    const isKick = x => g.def(x.o.card).type === 'K';
+    for (let kept = scored.filter(x => isKick(x) && !out.includes(x)).length; kept < 3 && out.some(isKick); kept++)
+      out.splice(out.indexOf(maxBy(out.filter(isKick), x => x.v)), 1);
     return out.sort((a, b) => b.v - a.v).map(x => x.o);
   }
 

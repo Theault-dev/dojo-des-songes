@@ -57,6 +57,26 @@ TESTS['A1 P1 #131: a fresh bot targets the best pair of the Baston fighter'] = (
   },
 });
 
+// ── A2: Songe mulligan ───────────────────────────────────────
+for (const name of ['P1', 'P2'])
+  TESTS[`A2 ${name} #0: the Songe mulligan keeps Puissance des Indomptables`] = () => replay(name, {
+    async 0(g, pid, req, bot) {
+      assert.equal(req.ctx.zone, 'songe');
+      const out = await bot.ask(g, pid, req), kept = req.options.filter(o => !out.includes(o.id));
+      assert.ok(kept.some(o => o.card.id === 'INDOMPTABLES'), `mulligan: ${out.map(id => labelOf(req, id))}`);
+      assert.ok(kept.filter(o => g.def(o.card).type === 'K').length >= 3, `kept: ${kept.map(o => o.label)}`);
+    },
+  });
+// Values forced on a synthetic hand: only Kicks are taken back, best first, and no Soutien is added to `out`
+TESTS['A2: a Kick-poor hand takes back its best Kicks and keeps its Soutiens'] = async () => {
+  const value = { PUNCH: 9, DEBOITAGE: 3, BOULE_FEU: 2, ETALE: 1, REJOINS: 9, MUR_FORCE: 0 };
+  class Fixed extends Bot { deckCardValue(g, c) { return value[c.id] ?? 5; } }
+  const g = new Game({ ...REPORTS.P1.config, names: ['A', 'B'], agents: [null, null] });
+  const options = Object.keys(value).map((id, i) => ({ id: 1000 + i, card: { id, owner: 0, zone: 'hand', markers: [], tmp: {} } }));
+  const out = new Fixed().songeMulligan(g, 0, options).map(o => o.card.id);
+  assert.deepEqual(out.sort(), ['ETALE', 'MUR_FORCE']);
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {
