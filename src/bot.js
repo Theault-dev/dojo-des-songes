@@ -802,6 +802,9 @@ export class Bot {
       switch (req.kind) {
         case 'crepuscule': return (o.id === 'enter' && !this.enterPick(g, pid).length) || (o.card?.id === 'FANBOY' && !this.fanboyTargets(g, pid).length);
         case 'target': return req.title === 'Perso adverse à surveiller' && !this.fanboyTargets(g, pid).includes(o.card);
+        // Drawing first costs the +1 of Sabba; she may not be able to act later against a « Glace » fighter (Big Nova Bang)
+        case 'kickTurn': return o.card?.id === 'SABBA' && !g.ownKicks(pid).length && g.side(pid).max - g.side(pid).turns >= 2
+          && g.p(pid).hand.some(c => g.def(c).type === 'K') && !g.hasKw(g.fighter(1 - pid), 'GLACE');
         // A Perso that leaves at once, or sends a better one away (R40)
         case 'teleport': return !!o.card && !req.title.startsWith('Échanger') && g.visibleArena(pid).some(x => x !== o.card && sharesName(g.def(x), g.def(o.card)))
           && this.teleportGain(g, pid, req, o.card) <= 0;

@@ -425,6 +425,23 @@ TESTS['B1 P2 #15: the trace gives tier, total and n, w/n per option, even when t
 
 // ── B4: moves the Expert does not search ─────────────────────
 const kept = async (g, pid, req) => { const b = new Bot(), h = await b.ask(g, pid, req); return b.withoutWasted(g, pid, req, h).options; };
+TESTS['B4 P1 #132: Sabba is not searched before the first Kick, except against « Glace »'] = () => replay('P1', {
+  async 132(g, pid, req) {
+    const sabba = o => o.card?.id === 'SABBA';
+    assert.ok(req.options.some(sabba));
+    assert.ok(!(await kept(g, pid, req)).some(sabba));
+    const { stats } = await searchAt(g, pid, req);
+    assert.ok(stats.length && !stats.some(s => s.id === req.options.find(sabba).id), 'not searched at the root');
+    const op = g.fighter(1 - pid), id = op.id;
+    op.id = 'LOCKI';
+    assert.ok((await kept(g, pid, req)).some(sabba), 'Big Nova Bang may lock her');
+    op.id = id;
+    const sd = g.side(pid);
+    sd.turns = sd.max - 1;
+    assert.ok((await kept(g, pid, req)).some(sabba), 'last Kick: the card drawn first may be the one to play');
+    sd.turns = 0;
+  },
+});
 TESTS['B4 P1 #124: an entry that sends a better Perso away is not searched'] = () => replay('P1', {
   async 124(g, pid, req) {
     const opts = await kept(g, pid, req);
