@@ -1,6 +1,6 @@
-import { Game } from '../engine.js';
-import { Bot } from '../bot.js';
-import { validateDeck, sharesName, CARDS, DECK_RULES } from '../data.js';
+import { Game } from '../src/engine.js';
+import { Bot } from '../src/bot.js';
+import { validateDeck, sharesName, CARDS, DECK_RULES } from '../src/data.js';
 import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 

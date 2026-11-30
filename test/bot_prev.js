@@ -3,8 +3,8 @@
 // Il évalue chaque décision localement (Puissance simulée, valeur
 // des cartes, Renommée en jeu) sans chercher plusieurs coups à l'avance.
 // ─────────────────────────────────────────────────────────────
-import { comboSatisfied, NIGHTS } from '../engine.js';
-import { sharesName, TEAMS } from '../data.js';
+import { comboSatisfied, NIGHTS } from '../src/engine.js';
+import { sharesName, TEAMS } from '../src/data.js';
 
 const SUPPORT_PRIORITY = {
   FOUTEURS: 9, ART_DESTRUCTION: 8, SURVIVRE: 8, DANSE_KILL: 7, INDOMPTABLES: 8, FIESTA: 6, IMPERIAL_VEGA: 4,

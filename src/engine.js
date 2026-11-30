@@ -396,24 +396,32 @@ export class Game {
 
   /**
    * Propose à `pid` ses contres disponibles pour l'événement. Renvoie vrai si contré.
-   * Un contre est une réponse : il ne peut pas être contré à son tour (R1).
+   * Un contre est lui-même une capacité activée : l'adversaire peut la contrer (R1), dans la limite de
+   * « une fois par nuit ». Contré, il n'annule rien mais son coût reste payé ; on peut alors en tenter un autre.
+   * `o.passive` : capacité déjà activée à la pose du Kick (sa fenêtre de réponse a eu lieu).
    */
   async offerCounter(pid, ev) {
-    const opts = FX.counterOptions(this, pid, ev);
-    if (!opts.length) return false;
-    const choice = await this.chooseOption(pid, 'counter', `Contrer « ${ev.label} » ?`, [
-      ...opts.map(o => ({ id: o.id, label: o.label, card: o.card, ev })),
-      { id: 'no', label: 'Ne pas contrer' },
-    ]);
-    const o = opts.find(x => x.id === choice);
-    if (!o) return false;
-    this.log(`${this.pname(pid)} contre avec ${o.label}.`, pid);
-    this.emit('counter', { pid, label: o.label });
-    await o.pay();
-    await this.flush();
-    await o.after?.();
-    await this.flush();
-    return true;
+    for (;;) {
+      const opts = FX.counterOptions(this, pid, ev);
+      if (!opts.length) return false;
+      const choice = await this.chooseOption(pid, 'counter', `Contrer « ${ev.label} » ?`, [
+        ...opts.map(o => ({ id: o.id, label: o.label, card: o.card, ev })),
+        { id: 'no', label: 'Ne pas contrer' },
+      ]);
+      const o = opts.find(x => x.id === choice);
+      if (!o) return false;
+      this.log(`${this.pname(pid)} contre avec ${o.label}.`, pid);
+      this.emit('counter', { pid, label: o.label });
+      await o.pay();
+      await this.flush();
+      if (!o.passive && await this.offerCounter(this.other(pid), { kind: 'capacity', by: pid, source: o.card, label: o.label, counters: ev })) {
+        this.log(`${o.label} est contré.`, pid);
+        continue;
+      }
+      await o.after?.();
+      await this.flush();
+      return true;
+    }
   }
 
   /**
@@ -1105,14 +1113,21 @@ export class Game {
     const target = this.fighter(l);
     const targetAura = target ? this.aura(target) : 0;
     c.targetAura = targetAura;
-    // Debordman : contre le dégât et s'exile à la place
-    if (target?.id === 'DEBORDMAN' && target.zone === 'arena') {
-      this.log('Debordman contre le dégât et s’exile à la place.', l);
-      this.exile(target, null);
-      await this.flush();
-      return;
+    const ev = { kind: 'damage', by: w, label: dmg.label, dmgId: dmg.id, target };
+    // Debordman : contre le dégât et s'exile à la place (obligatoire, une fois par nuit, contrable)
+    const key = target && this.def(target).sub;
+    if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key)) {
+      this.markUsed(l, key);
+      this.log('Debordman contre le dégât.', l);
+      const label = this.label(target);
+      if (!await this.offerCounter(w, { kind: 'capacity', by: l, source: target, label, counters: ev })) {
+        this.exile(target, null);
+        await this.flush();
+        return;
+      }
+      this.log(`${label} est contré.`, l);
     }
-    const countered = await this.offerCounter(l, { kind: 'damage', by: w, label: dmg.label, dmgId: dmg.id, target });
+    const countered = await this.offerCounter(l, ev);
     if (countered) return;
     this.emit('damage', { w, label: dmg.label });
     await dmg.apply(target);

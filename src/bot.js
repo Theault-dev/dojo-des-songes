@@ -678,15 +678,18 @@ export class Bot {
   counter(g, pid, req) {
     const ev = req.options[0].ev;
     const o = req.options.find(x => x.id !== 'no');
-    let value = 0;
-    if (ev.kind === 'combo') value = ev.source ? this.comboCapValue(g, ev.by, ev.source) : 0;
-    if (ev.kind === 'capacity') value = this.capacityThreat(g, pid, ev);
-    if (ev.kind === 'damage') {
-      value = this.damageValue(g, ev.by, ev.dmgId);
-      if (o.card?.id === 'SAUVE') value -= g.aura(ev.target) * 0.5 + 1.5;
-    }
+    let value = this.counterValue(g, ev);
+    if (ev.kind === 'damage' && o.card?.id === 'SAUVE') value -= g.aura(ev.target) * 0.5 + 1.5;
     const cost = o.card?.id === 'SAUVE' ? 0 : g.p(pid).teams.has('FLOCONS') ? 1 : 1.8;
     return value > cost + 0.4 ? o.id : 'no';
+  }
+
+  /** Ce que vaut l'événement pour celui qui l'a lancé ; un contre vaut ce qu'il annule. */
+  counterValue(g, ev) {
+    if (ev.counters) return this.counterValue(g, ev.counters);
+    if (ev.kind === 'combo') return ev.source ? this.comboCapValue(g, ev.by, ev.source) : 0;
+    if (ev.kind === 'damage') return this.damageValue(g, ev.by, ev.dmgId);
+    return this.capacityThreat(g, 1 - ev.by, ev);
   }
 
   capacityThreat(g, pid, ev) {

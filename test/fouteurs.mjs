@@ -1,11 +1,11 @@
 // Tombé à pic (★) posé par un combattant « Lucky stars » avec Fouteurs de merde en jeu : Fouteurs doit se déclencher
 // à la pose du ★, même si Tombé à pic est ensuite défaussé pour poser un autre Kick.
-import { Game } from '../engine.js';
-import { Bot } from '../bot.js';
+import { Game } from '../src/engine.js';
+import { Bot } from '../src/bot.js';
 import assert from 'node:assert/strict';
 
 const songe = ['TOMBE_PIC', 'TOMBE_PIC', 'FOUTEURS', ...Array(12).fill('BOULE_FEU'), ...Array(12).fill('PREMIERE_FLAMME')];
-const deck = { id: 'x', name: 'x', lieu: Object.keys((await import('../data.js')).LIEUX)[0], groupe: ['TERRENCE1', 'JERZEY1', 'NEIL1'], songe };
+const deck = { id: 'x', name: 'x', lieu: Object.keys((await import('../src/data.js')).LIEUX)[0], groupe: ['TERRENCE1', 'JERZEY1', 'NEIL1'], songe };
 
 async function play(answerTombe) {
   const bot = new Bot();

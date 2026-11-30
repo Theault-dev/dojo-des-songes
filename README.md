@@ -49,7 +49,9 @@ node build.mjs                    # → dist/index.html (~1,06 Mo avec le tapis)
 Puis publier `dist/index.html` avec l'outil Artifact (URL ci-dessus).
 
 ## Points de règles tranchés (voir aussi exceptions-aux-regles.md)
-- **R1** : un contre ne peut pas être contré (une réponse par activation).
+- **R1** : un contre est une capacité activée, donc contrable à son tour (Locki), dans la limite de « une fois par nuit ». Contré, il n'annule rien mais son coût reste payé. Exception : Ne me déçois pas ! et Sauvé de justesse, déjà contrables à la pose du Kick.
+- **R56** : la redirection de Huam et le contre de Debordman (obligatoire, une fois par nuit) sont des capacités activées, donc contrables.
+- **Combattant** : il ne peut pas activer une capacité (contre compris) qui lui fait quitter le combat avant sa fin. Restent permis les textes qui déplacent « votre combattant » (Malice du corbeau, Sauvé de justesse…).
 - **R69/R70** : deux mulligans (Songe 7 cartes, puis Persos 3), cartes remises sous leur pile dans l'ordre cliqué, premier joueur d'abord, Songe repioché avant le choix des Persos.
 - **R68** : Envie de sang copie tout marqueur [+X] à sa valeur du moment (ordre Étalé/Envie choisi par le joueur si les listes diffèrent). Neil (Épée Diderot) ajoute la Force globale complète du Kick (marqueurs continus compris).
 - **R64/R65** : options impossibles visibles, marquées « — impossible : raison » ; le joueur peut se tromper.
