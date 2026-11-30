@@ -395,6 +395,11 @@ export class Bot {
     return g.visibleArena(1 - pid).filter(c => (PERSO_ACTIONS[c.id]?.selfMove || SELF_MOVE_COUNTERS.has(c.id)) && !g.isInciblable(c, pid));
   }
 
+  /** The Lieu can still search a Soutien: better before Soutenir, which is done once. */
+  searchesSoutien(g, req) {
+    return req.options.some(o => o.lieuIndex === 1 && g.lieu(g.s.active).effect === 'DEESSES');
+  }
+
   supportPick(g, pid) {
     const vis = new Set(g.supportStacks(pid).map(s => s[s.length - 1].id));
     const hasSacha = [...g.p(pid).arena, ...g.p(pid).reserve].some(c => c.id === 'SACHA');
@@ -800,7 +805,7 @@ export class Bot {
     const wasted = o => {
       if (o.id === keep) return false;
       switch (req.kind) {
-        case 'crepuscule': return (o.id === 'enter' && !this.enterPick(g, pid).length) || (o.card?.id === 'FANBOY' && !this.fanboyTargets(g, pid).length);
+        case 'crepuscule': return (o.id === 'support' && (!this.supportPick(g, pid).length || this.searchesSoutien(g, req))) || (o.id === 'enter' && !this.enterPick(g, pid).length) || (o.card?.id === 'FANBOY' && !this.fanboyTargets(g, pid).length);
         case 'target': return req.title === 'Perso adverse à surveiller' && !this.fanboyTargets(g, pid).includes(o.card);
         // Drawing first costs the +1 of Sabba; she may not be able to act later against a « Glace » fighter (Big Nova Bang)
         case 'kickTurn': return o.card?.id === 'SABBA' && !g.ownKicks(pid).length && g.side(pid).max - g.side(pid).turns >= 2

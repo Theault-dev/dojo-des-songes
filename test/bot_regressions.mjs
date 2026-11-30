@@ -531,6 +531,25 @@ TESTS['C5 P2 #207: no Kick is spent in a fight lost 16-4'] = () => replay('P2', 
   },
 });
 
+// ── C6: Soutenir ─────────────────────────────────────────────
+TESTS['C6 P2 #115: Soutenir is not searched with nothing to pose'] = () => replay('P2', {
+  async 115(g, pid, req) {
+    assert.ok(req.options.some(o => o.id === 'support') && !new Bot().supportPick(g, pid).length);
+    assert.ok(!(await kept(g, pid, req)).some(o => o.id === 'support'));
+  },
+});
+TESTS['C6: the Lieu searches a Soutien before Soutenir'] = async () => {
+  const { g, add } = board(3);
+  g.agents = [];
+  g.s.active = 0;
+  g.lieu = () => ({ effect: 'DEESSES' });
+  add(0, 'hand', 'INDOMPTABLES');
+  const search = { id: 'act:0', label: 'Métro', lieuIndex: 1 }, rest = [{ id: 'support', label: '' }, { id: 'enter', label: '' }, { id: 'end', label: '' }];
+  const opts = async options => (await kept(g, 0, { kind: 'crepuscule', min: 1, max: 1, title: '', options })).map(o => o.id);
+  assert.ok(!(await opts([search, ...rest])).includes('support'));
+  assert.ok((await opts(rest)).includes('support'), 'search already used');
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {
