@@ -1091,7 +1091,7 @@ class UI {
   promptHTML() {
     const g = this.game, p = this.pending;
     if (g.s.over) return `<div class="prompt-body"><p class="prompt-title">Partie terminée</p></div>`;
-    if (!p) return `<div class="prompt-body waiting"><span class="dots"></span><p>${this.paused ? 'Bot en pause' : this.thinking === 'key' ? 'Le bot Expert explore des milliers de suites possibles (15 s max)…' : this.thinking === 'kick' ? 'Le bot Expert choisit son Kick (6 s max)…' : 'Le bot réfléchit…'}</p></div>`;
+    if (!p) return `<div class="prompt-body waiting"><span class="dots"></span><p>${this.paused ? 'Bot en pause' : this.thinking === 'key' ? 'Le bot Expert explore des milliers de suites possibles (15 s max)…' : this.thinking === 'kick' ? 'Le bot Expert réfléchit (6 s max)…' : 'Le bot réfléchit…'}</p></div>`;
     const { req } = p;
     const multi = this.isMulti(req);
     const cardOpts = req.options.filter(o => isCardPick(o) && !o.action && o.lieuIndex == null);
