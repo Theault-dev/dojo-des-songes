@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import { comboSatisfied, NIGHTS } from './engine.js';
 import { sharesName, TEAMS } from './data.js';
-import { PERSO_ACTIONS, teleportCands } from './effects.js';
+import { PERSO_ACTIONS, actionsFor, availableDamages, teleportCands } from './effects.js';
 
 const SUPPORT_PRIORITY = {
   FOUTEURS: 9, ART_DESTRUCTION: 8, SURVIVRE: 8, DANSE_KILL: 7, INDOMPTABLES: 8, FIESTA: 6, IMPERIAL_VEGA: 4,
@@ -20,6 +20,8 @@ const SELF_MOVE_COUNTERS = new Set(['LOCKI', 'NEIL2', 'RIBA', 'BIBI', 'ELVIS', '
 /** Kicks whose ability is worth something even in a lost fight (Fame, Hand, Soutiens, Réserve, next nights). */
 const LASTING_COMBOS = new Set(['CHARLY2', 'TORO', 'ROI_FURY', 'JERZEY2', 'INNA', 'MAGOSS', 'TERRENCE2', 'TERRENCE3', 'EVE3', 'AKIM']);
 const LASTING_KICKS = new Set(['PAS_VU_VENIR', 'BLESSURE', 'KANINE', 'MOUSTIK', 'DANSE_VENTS', 'ENVOL', 'COUPER_COURT', 'PLAN', 'FUITE', 'SAUVE', 'ELECTRO_CHOC', 'PARTAGE', 'NEGOCIATION']);
+/** Abilities whose effect on a fight has no simple public bound: extra slot, Ranks, keywords, markers, Hand. */
+const UNBOUNDED_ACTS = new Set(['ISAAK1', 'FLAM2', 'DANSE_KILL', 'FUKMI', 'MANIAC1', 'CHARLY3']);
 /** Écart sous la valeur moyenne du Songe en dessous duquel une carte est remise au mulligan. */
 const MULL_MARGIN = 0.5;
 const sigmoid = x => 1 / (1 + Math.exp(-x));
@@ -597,6 +599,43 @@ export class Bot {
     return !!combo && !sd.comboActive && LASTING_COMBOS.has(f.id) && combo.ranks.includes(d.rang) && sd.kicks.length + left >= combo.ranks.length;
   }
 
+  /** Certain win: the opponent has no slot left and cannot tie any more, even with every ability still usable (public information only). */
+  secured(g, pid) {
+    const o = 1 - pid, os = g.side(o), m = this.margin(g, pid);
+    if (m <= 0 || os.turns < os.max || os.hidden) return false;
+    const acts = [...actionsFor(g, o, 'combat'), ...actionsFor(g, o, 'denouement')].filter(a => !a.blocked);
+    if (acts.some(a => UNBOUNDED_ACTS.has(a.card?.id))) return false;
+    const gain = a => (a.lieuIndex != null ? 1 : Math.ceil(Math.max(0, this.actionValue(g, o, a).gain)));
+    const dague = q => g.ownKicks(q).filter(k => k.id === 'DAGUE' && g.kickActive(k)).length;
+    // Dague de givre is mandatory at the Dénouement: one limits a Kick, ours may also feed a Piège incendiaire
+    const dagues = dague(o) * Math.max(0, ...g.ownKicks(pid).map(k => g.kickForce(k) - 3))
+      + g.ownKicks(o).filter(k => k.id === 'PIEGE' && g.kickActive(k)).length * Math.min(3, dague(pid));
+    // Neil doubles a Kick, with what the other abilities added to it
+    const others = acts.filter(a => a.card?.id !== 'NEIL1').reduce((s, a) => s + gain(a), 0), neil = acts.find(a => a.card?.id === 'NEIL1');
+    return m > others + dagues + (neil ? gain(neil) + others : 0);
+  }
+  /** A Kick that brings nothing to a secured fight: no new damage, no lasting effect, no threshold of 17, no Combo. */
+  idleKick(g, pid, c, kicks) {
+    const sd = g.side(pid), f = g.fighter(pid), d = g.def(c), left = sd.max - sd.turns, p = g.power(pid);
+    if (sd.silenceNext > 0 && sd.silenceNext < left) return false; // it may take the silence instead of the next Kick
+    if (this.lastingKick(g, pid, c, kicks)) return false;
+    const active = g.kickCondMet({ ...c, zone: 'kicks' }) && !sd.silenceAll && !sd.silenceNext;
+    // Only one damage per fight; Batte and Moby Dick have a cost that another damage saves
+    if (active && d.abType === 'DÉGÂT' && !availableDamages(g, pid).some(x => x.id === c.id)) return false;
+    // Another Kick from the Songe, or a Fouteurs roll
+    if (active && (c.id === 'TOMBE_PIC' || (c.id === 'SUCETTE' && g.hasSupport(pid, 'FOUTEURS')))) return false;
+    if (p < 17 && (g.hasSupport(pid, 'BATTE') || (g.hasSupport(pid, 'INDOMPTABLES') && g.hasKw(f, 'INDOMPTABLES')))) {
+      const acts = actionsFor(g, pid, 'combat').filter(a => !a.blocked).reduce((s, a) => s + Math.max(0, this.actionValue(g, pid, a).gain), 0);
+      const vs = kicks.map(x => this.kickValue(g, pid, x, { marginOnly: true })).sort((a, b) => b - a).slice(0, left);
+      if (p + acts + vs.reduce((s, v) => s + Math.max(0, v) + 2, 0) >= 17) return false;
+    }
+    // Does it lower the number of Ranks still missing, with enough slots for the rest?
+    const combo = g.def(f).combo, ranks = sd.kicks.map(k => k.rang).filter(Boolean);
+    if (!combo || sd.comboActive) return true;
+    return !Array.from({ length: left }, (_, n) => Array(n).fill('★')).some(rest =>
+      comboSatisfied(combo.ranks, [...ranks, d.rang, ...rest]) && !comboSatisfied(combo.ranks, [...ranks, ...rest]));
+  }
+
   comboCapValue(g, pid, f) {
     const o = 1 - pid, ok = g.ownKicks(o);
     switch (f.id) {
@@ -718,8 +757,9 @@ export class Bot {
     if (!kicks.length) { this.note(g, 'passe : aucun Kick jouable'); return 'pass'; }
     const cards = kicks.map(o => o.card);
     const lost = this.hopeless(g, pid, cards, req.options.filter(o => o.action));
-    const scored = kicks.filter(o => !lost || this.lastingKick(g, pid, o.card, cards)).map(o => ({ o, v: this.kickValue(g, pid, o.card) }));
-    if (!scored.length) { this.note(g, 'passe : combat perdu'); return 'pass'; }
+    const won = !lost && this.secured(g, pid);
+    const scored = kicks.filter(o => (!lost || this.lastingKick(g, pid, o.card, cards)) && (!won || !this.idleKick(g, pid, o.card, cards))).map(o => ({ o, v: this.kickValue(g, pid, o.card) }));
+    if (!scored.length) { this.note(g, `passe : combat ${won ? 'gagné' : 'perdu'}`); return 'pass'; }
     const best = maxBy(scored, x => x.v);
     if (!(best.v > 0)) this.note(g, `passe : ${scored.map(x => `${g.label(x.o.card)} v${x.v.toFixed(1)}`).join(', ')}`);
     return best.v > 0 ? best.o.id : 'pass';
@@ -802,13 +842,16 @@ export class Bot {
    * The answer `keep` of the heuristic is never dropped.
    */
   withoutWasted(g, pid, req, keep) {
+    const kicks = req.kind === 'kickTurn' ? req.options.filter(o => o.id.startsWith('kick:')).map(o => o.card) : [];
+    const won = kicks.length > 0 && this.secured(g, pid);
     const wasted = o => {
       if (o.id === keep) return false;
       switch (req.kind) {
         case 'crepuscule': return (o.id === 'support' && (!this.supportPick(g, pid).length || this.searchesSoutien(g, req))) || (o.id === 'enter' && !this.enterPick(g, pid).length) || (o.card?.id === 'FANBOY' && !this.fanboyTargets(g, pid).length);
         case 'target': return req.title === 'Perso adverse à surveiller' && !this.fanboyTargets(g, pid).includes(o.card);
         // Drawing first costs the +1 of Sabba; she may not be able to act later against a « Glace » fighter (Big Nova Bang)
-        case 'kickTurn': return o.card?.id === 'SABBA' && !g.ownKicks(pid).length && g.side(pid).max - g.side(pid).turns >= 2
+        case 'kickTurn': if (won && o.id.startsWith('kick:')) return this.idleKick(g, pid, o.card, kicks);
+          return o.card?.id === 'SABBA' && !g.ownKicks(pid).length && g.side(pid).max - g.side(pid).turns >= 2
           && g.p(pid).hand.some(c => g.def(c).type === 'K') && !g.hasKw(g.fighter(1 - pid), 'GLACE');
         // A Perso that leaves at once, or sends a better one away (R40)
         case 'teleport': return !!o.card && !req.title.startsWith('Échanger') && g.visibleArena(pid).some(x => x !== o.card && sharesName(g.def(x), g.def(o.card)))

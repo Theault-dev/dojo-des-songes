@@ -10,8 +10,8 @@ import { ExpertBot, determinize, search, bestOf, optionKey, VALUE_MODEL } from '
 import { CARDS, DECK_RULES } from '../src/data.js';
 
 const load = seed => JSON.parse(fs.readFileSync(new URL(`./fixtures/report-${seed}.json`, import.meta.url), 'utf8'));
-const REPORTS = { P1: load(708723035), P2: load(613853960) };
-const BOT = 1; // seat of the bot in both reports
+const REPORTS = { P1: load(708723035), P2: load(613853960), P3: load(807370304) };
+const BOT = 1; // seat of the bot in every report
 
 /**
  * Replays a report. `probes[n](g, pid, req, bot)` runs right before answer n is played; `bot` is a Bot that has
@@ -549,6 +549,110 @@ TESTS['C6: the Lieu searches a Soutien before Soutenir'] = async () => {
   assert.ok(!(await opts([search, ...rest])).includes('support'));
   assert.ok((await opts(rest)).includes('support'), 'search already used');
 };
+
+// ── D1: Kicks in a fight already won ─────────────────────────
+const kickIds = opts => opts.filter(o => o.id.startsWith('kick:')).map(o => o.card.id);
+async function passes(g, pid, req, bot) {
+  assert.equal(req.kind, 'kickTurn');
+  assert.equal(await bot.ask(g, pid, req), 'pass');
+  assert.equal(await new Bot().ask(g, pid, req), 'pass', 'fresh bot');
+  assert.deepEqual(kickIds(await kept(g, pid, req)), [], 'the Expert searches no Kick');
+  assert.ok(kickIds(req.options).length, 'a human keeps every choice');
+  assert.equal(await new ExpertBot({ maxSims: { key: 40, kick: 40, mid: 40 } }).ask(g, pid, req), 'pass', 'Expert');
+}
+TESTS['D1 P3 #57: no Plus de violence ! on an unknown card in a fight already won'] = () => replay('P3', {
+  async 57(g, pid, req, bot) {
+    assert.equal(pid, BOT);
+    assert.ok(!g.p(pid).songe.at(-1).seenBy?.includes(pid), 'top card unknown');
+    await passes(g, pid, req, bot);
+  },
+});
+TESTS['D1 P3 #64: no second Etale in a fight already won'] = () => replay('P3', { 64: passes });
+TESTS['D1: a damage that is not available yet is still proposed, a copy of one is not'] = () => replay('P3', {
+  async 64(g, pid, req) {
+    const k = req.options.find(o => o.card), id = k.card.id, posed = g.ownKicks(pid)[0];
+    k.card.id = 'PUNCH';
+    assert.equal(await new Bot().ask(g, pid, req), k.id);
+    assert.deepEqual(kickIds(await kept(g, pid, req)), ['PUNCH']);
+    Object.assign(posed, { id: 'PUNCH', base: 5 });
+    assert.deepEqual(kickIds(await kept(g, pid, req)), []);
+    Object.assign(posed, { id: 'ETALE', base: 2 });
+    k.card.id = id;
+  },
+});
+TESTS['D1: a Kick whose effect outlives the fight is still proposed'] = () => replay('P3', {
+  async 64(g, pid, req) {
+    const k = req.options.find(o => o.card), id = k.card.id;
+    k.card.id = 'PAS_VU_VENIR';
+    assert.deepEqual(kickIds(await kept(g, pid, req)), ['PAS_VU_VENIR']);
+    k.card.id = id;
+  },
+});
+for (const [support, kw] of [['INDOMPTABLES', 'INDOMPTABLES'], ['BATTE', null]])
+  TESTS[`D1: a Kick that may reach 17 with ${support} is still proposed`] = () => replay('P3', {
+    async 64(g, pid, req) {
+      const k = g.ownKicks(pid)[0], f = g.fighter(pid), sup = g.p(pid).supports, s = { ...sup[0], uid: 9999, id: support, owner: pid, zone: 'supports', faceDown: false, markers: [], tmp: {}, slot: 1 };
+      sup.push(s);
+      if (kw) f.tmp.nightKw = [kw];
+      assert.deepEqual(kickIds(await kept(g, pid, req)), [], '17 is out of reach');
+      k.markers.push({ v: 11, src: pid });
+      assert.ok(kickIds(await kept(g, pid, req)).length, 'power 16');
+      k.markers.pop();
+      sup.pop();
+      delete f.tmp.nightKw;
+    },
+  });
+TESTS['D1: a Kick that brings a Combo closer is still proposed'] = () => replay('P3', {
+  async 64(g, pid, req) {
+    const f = g.fighter(pid), sd = g.side(pid);
+    f.id = 'CELESTE3'; // Combo B M M
+    sd.max = 3;
+    const left = async () => kickIds(await kept(g, pid, req));
+    assert.ok((await left()).includes('VIOLENCE'), 'M, then B');
+    sd.max = 2;
+    assert.ok(!(await left()).includes('VIOLENCE'), 'out of reach');
+    f.id = 'CELESTE2';
+  },
+});
+TESTS['D1: a Kick that takes the silence before another one is still proposed'] = () => replay('P3', {
+  async 64(g, pid, req) {
+    const sd = g.side(pid);
+    sd.silenceNext = 1;
+    assert.deepEqual(kickIds(await kept(g, pid, req)), [], 'last slot');
+    sd.max++;
+    assert.ok(kickIds(await kept(g, pid, req)).length);
+    sd.max--;
+    sd.silenceNext = 0;
+  },
+});
+TESTS['D1: a fight the opponent may still tie is not won'] = () => replay('P3', {
+  async 57(g, pid, req) {
+    const arena = g.p(1 - pid).arena, perso = id => ({ ...arena[0], uid: 9999, id, tmp: {}, markers: [], faceDown: false });
+    const opts = async id => { arena.push(perso(id)); const r = kickIds(await kept(g, pid, req)); arena.pop(); return r; };
+    assert.equal(g.power(pid) - g.power(1 - pid), 5);
+    assert.ok((await opts('KAIN2')).length, 'swap of 2 and 0, then +1 of Terrence: tie');
+    assert.deepEqual(await opts('SABBA'), [], '+1 does not tie');
+    const os = g.side(1 - pid);
+    os.max++;
+    assert.ok(kickIds(await kept(g, pid, req)).length, 'the opponent still has a slot');
+    os.max--;
+  },
+});
+
+TESTS['D1: a Dague de givre may feed a Piege incendiaire at the Denouement'] = () => replay('P3', {
+  async 57(g, pid, req) {
+    const [k] = g.ownKicks(1 - pid), before = { ...k }, sd = g.side(pid), tmp = [0, 1].map(q => g.fighter(q).tmp);
+    Object.assign(k, { id: 'PIEGE', base: 2, rang: 'B' });
+    tmp[1 - pid].nightKw = ['FEU'];
+    tmp[pid].nightKw = ['GLACE'];
+    assert.deepEqual(kickIds(await kept(g, pid, req)), [], '3 ahead, +1 at most from Terrence and +1 from Bague de feu');
+    sd.kicks.push({ ...g.ownKicks(pid)[0], uid: 9999, id: 'DAGUE', base: 0, markers: [] });
+    assert.ok(kickIds(await kept(g, pid, req)).length);
+    sd.kicks.pop();
+    tmp.forEach(t => { delete t.nightKw; });
+    Object.assign(k, before);
+  },
+});
 
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
