@@ -296,6 +296,12 @@ kbd { font: 700 10px/1 var(--f-mono); padding: 2px 4px; border-radius: 4px; bord
 .banner b { font: 400 clamp(28px, 6vw, 46px)/1 var(--f-display); }
 .banner span { font: 500 13px var(--f-mono); color: var(--muted); }
 .banner.good b { color: var(--good); } .banner.bad b { color: var(--bad); } .banner.night b { color: var(--dawn); }
+.redirect { position: fixed; inset: calc(env(safe-area-inset-top, 0px) + 72px) 12px auto; z-index: 27; display: grid; justify-items: center; pointer-events: none; }
+.redirect-box { pointer-events: auto; box-sizing: border-box; width: min(520px, 100%); display: grid; justify-items: center; gap: 10px; padding: 18px 24px; border-radius: 14px; text-align: center; background: var(--panel-2); border: 3px solid var(--bad); box-shadow: 0 16px 50px #000, 0 0 40px -6px var(--bad); animation: redirectIn .35s ease-out; }
+.redirect-box b { font: 400 clamp(22px, 4.5vw, 32px)/1.1 var(--f-display); color: var(--bad); }
+.redirect-box p { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; font-size: 17px; }
+.redirect-box s { color: var(--muted); } .redirect-box i { font-style: normal; } .redirect-box strong { color: var(--dawn); }
+@keyframes redirectIn { from { opacity: 0; transform: scale(.8); } 60% { transform: scale(1.05); } }
 .side { transition: border-color .3s, box-shadow .3s; }
 .side.active { box-shadow: 0 0 0 1px var(--dawn) inset, 0 0 24px -8px var(--dawn); }
 .count { border: 0; cursor: default; font-family: var(--f-body); }
