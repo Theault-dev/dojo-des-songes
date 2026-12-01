@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { Game, mulberry32 } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { LIEU_ACTIONS } from '../src/effects.js';
-import { ExpertBot, determinize, search, bestOf, optionKey, VALUE_MODEL } from '../src/expert.js';
+import { ExpertBot, determinize, search, searchTier, bestOf, optionKey, VALUE_MODEL } from '../src/expert.js';
 import { CARDS, DECK_RULES } from '../src/data.js';
 
 const load = seed => JSON.parse(fs.readFileSync(new URL(`./fixtures/report-${seed}.json`, import.meta.url), 'utf8'));
@@ -548,6 +548,13 @@ TESTS['C6: the Lieu searches a Soutien before Soutenir'] = async () => {
   const opts = async options => (await kept(g, 0, { kind: 'crepuscule', min: 1, max: 1, title: '', options })).map(o => o.id);
   assert.ok(!(await opts([search, ...rest])).includes('support'));
   assert.ok((await opts(rest)).includes('support'), 'search already used');
+};
+
+// ── E1: budget of the Crépuscule ─────────────────────────────
+TESTS['E1: a Crépuscule decision gets the budget of a Kick'] = () => {
+  const options = [{ id: 'enter', label: '' }, { id: 'end', label: '' }];
+  assert.equal(searchTier({ kind: 'crepuscule', min: 1, max: 1, options }), 'kick');
+  assert.equal(searchTier({ kind: 'window:combat', min: 1, max: 1, options }), 'mid');
 };
 
 // ── Runner ───────────────────────────────────────────────────

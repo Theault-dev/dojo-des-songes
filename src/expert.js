@@ -14,13 +14,14 @@ import { Bot, withoutBlocked } from './bot.js';
 
 /** Décisions qui valent une vraie réflexion (jusqu'au budget « key ») ou une courte (« mid »). */
 const KEY_KINDS = new Set(['bastonFighter', 'bastonTarget', 'provocFighter', 'provocTarget', 'counter', 'damage', 'acceptRefuse', 'rafaelo']);
-const MID_KINDS = new Set(['crepuscule', 'window:combat', 'window:denouement', 'window:combatStart', 'window:finCombat', 'window:aurore', 'window:finNuit',
+const MID_KINDS = new Set(['window:combat', 'window:denouement', 'window:combatStart', 'window:finCombat', 'window:aurore', 'window:finNuit',
   'target', 'finBaston', 'search', 'recruitPick', 'jung', 'partage', 'malice', 'teleport', 'boostOwn', 'discardOwn', 'protect', 'fromFosse', 'dolcheHide', 'envieSang', 'envieOrder']);
 
 export function searchTier(req) {
   if (req.max > 1 || req.min === 0 || req.options.length < 2) return null;
-  // Les Kicks reviennent souvent dans un combat : budget intermédiaire pour garder un rythme jouable
-  return KEY_KINDS.has(req.kind) ? 'key' : req.kind === 'kickTurn' ? 'kick' : MID_KINDS.has(req.kind) ? 'mid' : null;
+  // Les Kicks reviennent souvent dans un combat : budget intermédiaire pour garder un rythme jouable.
+  // Same budget for the Crépuscule: with 900 simulations, close options were decided by the noise.
+  return KEY_KINDS.has(req.kind) ? 'key' : ['kickTurn', 'crepuscule'].includes(req.kind) ? 'kick' : MID_KINDS.has(req.kind) ? 'mid' : null;
 }
 
 const PUBLIC_ZONES = ['arena', 'reserve', 'supports', 'fosse', 'exil'];
