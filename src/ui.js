@@ -617,6 +617,7 @@ class UI {
         case 'confirm': this.answer([...this.pending.selected]); return;
         case 'clear': this.pending.selected.clear(); this.render(); return;
         case 'advice': this.giveAdvice(); return;
+        case 'redirect-close': $('#redirect')?.replaceChildren(); return;
         case 'pause': this.paused = !this.paused; this.render(); return;
         case 'mute': this.sound.on = this.prefs.sound = !this.sound.on; this.savePrefs(); this.render(); return;
         case 'rules': this.openModal('rules'); return;
@@ -731,6 +732,7 @@ class UI {
         this.sound.play('counter');
         this.toast(`Contre : ${d.label}`, d.pid);
         break;
+      case 'redirect': if (d.pid === BOT) this.redirectAlert(d); break;
       case 'reshuffle': this.toast(`${g.pname(d.pid)} reconstitue son Songe`, d.pid); break;
       case 'night':
         this.fresh.clear();
@@ -766,6 +768,18 @@ class UI {
     this.bannerT = setTimeout(() => (el.className = 'banner'), 1500);
   }
 
+  /** Huam adverse : reste affiché jusqu'au clic (ou 10 s), contrairement à une bannière que la suite du combat remplace. */
+  redirectAlert({ from, to }) {
+    const el = $('#redirect');
+    if (!el) return;
+    this.sound.play('counter');
+    el.innerHTML = `<div class="redirect-box" role="alert"><b>Huam redirige votre choix !</b>
+      <p><s>${esc(from)}</s><i aria-hidden="true">→</i><strong>${esc(to)}</strong></p>
+      <button class="btn primary" data-act="redirect-close">Compris</button></div>`;
+    const box = el.firstElementChild;
+    setTimeout(() => box.remove(), 10000);
+  }
+
   // ── Rendu ─────────────────────────────────────────────────
   scheduleRender() {
     if (this.raf) return;
@@ -793,6 +807,7 @@ class UI {
         </aside>
         <div class="toasts" id="toasts"></div>
         <div class="banner" id="banner"></div>
+        <div class="redirect" id="redirect"></div>
       </div>`;
   }
 
@@ -974,7 +989,8 @@ class UI {
     const g = this.game, p = g.p(pid), lieu = g.lieu(pid), flip = pid === BOT;
     const c = g.s.combat, fighter = c?.sides[pid] ? g.fighter(pid) : null;
     const ctrl = g.control(pid), octrl = g.control(1 - pid);
-    const sups = g.supportStacks(pid);
+    // Chaque pile reste dans sa zone : si l'autre part, elle ne change pas de place
+    const sups = [0, 1].map(i => g.supportStacks(pid).find(s => (s[0].slot ?? 0) === i));
     const readyLieu = new Set((this.pending?.req.options ?? []).filter(o => o.lieuIndex != null).map(o => o.lieuIndex));
     const whenLabel = { crepuscule: 'Crép.', aurore: 'Aurore', combat: 'Baston', denouement: 'Dén.', finCombat: 'Fin' };
     const deck = (n, label) => `<div class="pile-back" title="${label} : ${n} carte(s)"><span>${n}</span></div>`;
@@ -995,7 +1011,7 @@ class UI {
       this.zone('kicks', flip, `<div class="kicks" data-fx="fighter-${pid}">${(c?.sides[pid]?.kicks ?? []).map(k => this.cardHTML(k, { kick: true })).join('')}</div>`),
       this.zone('arena', flip, `<div class="row">${p.arena.filter(x => x !== fighter).map(x => this.cardHTML(x)).join('')}</div>`),
       this.zone('supL', flip, sups[0] ? this.stackHTML(sups[0]) : ''),
-      this.zone('supR', flip, `<div class="stack">${sups.slice(1).map(s => this.stackHTML(s)).join('')}</div>`),
+      this.zone('supR', flip, `<div class="stack">${sups[1] ? this.stackHTML(sups[1]) : ''}</div>`),
       this.zone('groupe', flip, deck(p.groupe.length, 'Groupe')),
       this.zone('songe', flip, deck(p.songe.length, 'Songe')),
       this.zone('fosse', flip, `<button class="pile-btn" data-act="pile" data-pid="${pid}" data-zone="fosse" title="Voir la Fosse">${top ? this.cardHTML(top, { small: true }) : ''}<span class="pile-count">${p.fosse.length}</span></button>`),

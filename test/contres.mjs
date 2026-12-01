@@ -120,7 +120,11 @@ for (const counter of [false, true]) {
   const [huam, jerzey] = [card(1, 'HUAM'), card(1, 'JERZEY1')];
   const ask = g.agents[1].ask.bind(g.agents[1]);
   g.agents[1].ask = (g2, pid, req) => (req.kind === 'huam' ? jerzey.uid : ask(g2, pid, req));
+  const events = [];
+  g.onEvent = (type, d) => type === 'redirect' && events.push(d);
   assert.equal(await onTargeted(g, 0, huam, [huam, jerzey]), counter ? huam : jerzey);
+  // L'interface n'annonce la redirection que si elle a lieu
+  assert.deepEqual(events, counter ? [] : [{ pid: 1, from: g.label(huam), to: g.label(jerzey) }]);
   assert.deepEqual(asked, ['0:LOCKI']);
 }
 // Le bot évalue un contre de contre à la valeur de ce qu'il sauve

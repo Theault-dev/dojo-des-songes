@@ -1025,7 +1025,10 @@ export async function onTargeted(g, actor, t, valid) {
         g.log(`${g.pname(owner)} active Retour de balançoire : la cible devient ${g.label(pick)}.`, owner);
         if (await g.offerCounter(actor, { kind: 'capacity', by: owner, source: huam, label: 'Retour de balançoire' }))
           g.log(`Retour de balançoire est contré : la cible reste ${g.label(t)}.`, owner);
-        else t = pick;
+        else {
+          g.emit('redirect', { pid: owner, from: g.label(t), to: g.label(pick) });
+          t = pick;
+        }
       }
     }
   }
