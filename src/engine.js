@@ -159,9 +159,12 @@ export class Game {
     }
   }
 
-  /** Rapport de diagnostic : de quoi rejouer la partie (configuration + réponses) et la lire (suivi + journal). */
+  /**
+   * Rapport de diagnostic : de quoi rejouer la partie (configuration + réponses) et la lire (suivi + journal).
+   * `bot` (posé par l'interface) : niveau du bot et connaissance de la decklist, pour rejouer ses recherches à l'identique.
+   */
   report() {
-    return { v: 1, config: this.config, answers: this.s.answers, result: this.s.result, trace: this.s.trace, log: this.s.log.map(l => `N${l.night} ${l.text}`) };
+    return { v: 1, config: this.config, ...(this.botInfo && { bot: this.botInfo }), answers: this.s.answers, result: this.s.result, trace: this.s.trace, log: this.s.log.map(l => `N${l.night} ${l.text}`) };
   }
 
   /** Demande une décision. `options` = [{id, label, card?}] ; renvoie un id (ou un tableau si multi). */
