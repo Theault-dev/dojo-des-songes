@@ -1,11 +1,13 @@
 // Compares the options of one recorded decision on paired games: same state, same hidden cards, same random seed.
 //   node tools/expert/paired.mjs <report.json> <answerIndex> [--worlds 400] [--from 0] [--policy bot|search] [--sims 120]
-//     [--tails 1] [--only "label|label"] [--time seconds] [--rows file.json]
+//     [--tails 1] [--only "label|label"] [--time seconds] [--rows file.json] [--know-list | --no-know-list] [--old-puzzle]
 // Hidden cards are drawn from the real decklists. Two policies play on, for both players:
 //   bot     the heuristic Bot, until the end of the game;
-//   search  the Expert search (`--sims` per decision, in one tree) until the end of the night, then the Bot.
-// Both policies are biased in their own way: read them together. `--tails` plays the end of the game several times
-// (piles shuffled again) after the first night. Pairing is exact until the options make the draws differ.
+//   search  the Expert search (`--sims` per decision, in one tree) until the end of the night, then the Bot;
+//           it knows the opponent's decklist as in the game when the report says so (`bot.knowList`).
+// Both policies are biased in their own way: read them together. Both also answer for the opponent with the heuristic,
+// which may miss its best reply (Rejoins-nous ! entering the wrong Perso): check that reply before calling a move an error.
+// `--tails` plays the end of the game several times (piles shuffled again) after the first night. Pairing is exact until the options make the draws differ.
 // SRC=<dir> uses the sources of another checkout.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,10 +22,11 @@ const { Game, mulberry32 } = await import(src('engine.js'));
 const { Bot, withoutBlocked } = await import(src('bot.js'));
 const { determinize, search, bestOf, searchTier, optionKey, VALUE_MODEL } = await import(src('expert.js'));
 const { LIEU_ACTIONS } = await import(src('effects.js'));
-LIEU_ACTIONS.CRANE[1].can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length); // see probe.mjs
+if (args.includes('--old-puzzle')) LIEU_ACTIONS.CRANE[1].can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length); // see probe.mjs
 
 const rep = JSON.parse(fs.readFileSync(report, 'utf8'));
 const past = rep.answers.slice(0, at);
+const KNOW = args.includes('--know-list') || (!args.includes('--no-know-list') && !!rep.bot?.knowList);
 
 // Every game of this process (also the ones replayed by `search`) draws its hidden cards right before decision `at`
 let world = 0, actor = null, night = null;
@@ -67,9 +70,10 @@ async function play(answers, { stop = false, piles = null } = {}) {
       for (const p of g.s.players) { g.shuffle(p.songe); g.shuffle(p.groupe); }
     }
     if (stop && g.s.night > night) throw new NightOver([...g.s.answers]);
-    const h = await bot.ask(g, pid, req), tier = searchTier(withoutBlocked(req));
+    // Same options as the Expert: the search would otherwise also take root at a later, unsearched decision
+    const h = await bot.ask(g, pid, req), tier = searchTier(bot.withoutWasted(g, pid, withoutBlocked(req), h));
     if (!stop || !tier) return h;
-    const r = await search({ cfg: rep.config, answers: [...g.s.answers], pid, kind: req.kind, budgetMs: 1e9, maxSims: SIMS, model: VALUE_MODEL, horizon: 1, seed: world + 17 });
+    const r = await search({ cfg: rep.config, answers: [...g.s.answers], pid, kind: req.kind, budgetMs: 1e9, maxSims: SIMS, knowList: KNOW, model: VALUE_MODEL, horizon: 1, seed: world + 17 });
     if (r.error) throw new Error(r.error);
     return bestOf(r.stats, h);
   } };
@@ -101,7 +105,7 @@ for (let n = FROM; n < FROM + WORLDS && Date.now() - t0 < TIME * 1000; n++) {
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 const ci = a => 1.96 * Math.sqrt(mean(a.map(x => (x - mean(a)) ** 2)) / (a.length - 1));
 const h = options.indexOf(heur);
-console.log(`#${at} night ${night}, ${rows.length} worlds, policy ${POLICY}${POLICY === 'search' ? ` (${SIMS} sims, ${TAILS} tails)` : ''}, ${((Date.now() - t0) / 1000).toFixed(0)} s, recorded: ${rep.answers[at]}`);
+console.log(`#${at} night ${night}, ${rows.length} worlds, policy ${POLICY}${POLICY === 'search' ? ` (${SIMS} sims, ${TAILS} tails, decklist ${KNOW ? 'known' : 'unknown'})` : ''}, ${((Date.now() - t0) / 1000).toFixed(0)} s, recorded: ${rep.answers[at]}`);
 options.forEach((o, k) => {
   const w = rows.map(r => r[k].win), d = rows.map(r => r[k].win - r[h].win), f = rows.map(r => r[k].fame - r[h].fame);
   console.log(`  ${o.label.slice(0, 40).padEnd(40)} win ${(100 * mean(w)).toFixed(1)} %` + (k === h ? '  (heuristic)' : `  vs heuristic ${(100 * mean(d)).toFixed(1)} ± ${(100 * ci(d)).toFixed(1)} pts, fame ${mean(f).toFixed(2)} ± ${ci(f).toFixed(2)}`));

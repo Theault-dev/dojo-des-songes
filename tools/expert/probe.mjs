@@ -1,8 +1,10 @@
 // Runs the Expert search again on one recorded decision, with several seeds and budgets.
-//   node tools/expert/probe.mjs <report.json> <answerIndex> [--sims 200,900] [--seeds 8] [--workers 4] [--horizon 2] [--time ms] [--json]
+//   node tools/expert/probe.mjs <report.json> <answerIndex> [--sims 200,900] [--seeds 8] [--workers 4] [--horizon 2] [--time ms]
+//     [--know-list | --no-know-list] [--old-puzzle] [--json]
 // The UI splits the budget between independent workers and merges their statistics: --workers does the same, one after the other.
 // SRC=<dir> probes the sources of another checkout (also before the semantic keys: `search` then still needs `optionIds`).
-// Puzzle Village keeps the condition in force when the reports were recorded, so that they replay to the decision.
+// The search knows the opponent's decklist as in the game when the report says so (`bot.knowList`, older reports: no).
+// --old-puzzle: the condition of Puzzle Village before its fix, to replay the reports recorded then.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -16,10 +18,11 @@ const { Game } = await import(src('engine.js'));
 const { Bot, withoutBlocked } = await import(src('bot.js'));
 const { search, bestOf, searchTier, VALUE_MODEL } = await import(src('expert.js'));
 const { LIEU_ACTIONS } = await import(src('effects.js'));
-LIEU_ACTIONS.CRANE[1].can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length);
+if (args.includes('--old-puzzle')) LIEU_ACTIONS.CRANE[1].can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length);
 
 // Replay up to the decision
 const rep = JSON.parse(fs.readFileSync(report, 'utf8'));
+const KNOW = args.includes('--know-list') || (!args.includes('--no-know-list') && !!rep.bot?.knowList);
 class Reached { constructor(d) { this.d = d; } }
 let i = 0;
 const agent = { ask: async (g, pid, req) => {
@@ -33,7 +36,7 @@ catch (e) { if (!(e instanceof Reached)) throw e; d = e.d; }
 if (!d) throw new Error(`no decision #${at}`);
 const label = id => d.options.find(o => o.id === id)?.label ?? String(id);
 
-const out = { at, kind: d.kind, tier: d.tier, options: d.options.length, heuristic: label(d.heuristic), recorded: label(rep.answers[at]), runs: [] };
+const out = { at, knowList: KNOW, kind: d.kind, tier: d.tier, options: d.options.length, heuristic: label(d.heuristic), recorded: label(rep.answers[at]), runs: [] };
 for (const sims of SIMS) {
   const choices = {}, perOption = {}, t0 = performance.now();
   let total = 0;
@@ -41,7 +44,7 @@ for (const sims of SIMS) {
     const stats = [];
     for (let w = 0; w < WORKERS; w++) {
       const r = await search({ cfg: rep.config, answers: d.answers, pid: d.pid, kind: d.kind, optionIds: d.options.map(o => o.id), budgetMs: TIME,
-        maxSims: sims / WORKERS, model: VALUE_MODEL, horizon: HORIZON, seed: 1000 * s + w + 1 });
+        maxSims: sims / WORKERS, knowList: KNOW, model: VALUE_MODEL, horizon: HORIZON, seed: 1000 * s + w + 1 });
       if (r.error) throw new Error(r.error);
       stats.push(...r.stats); total += r.sims;
     }
@@ -62,7 +65,7 @@ for (const sims of SIMS) {
 }
 if (args.includes('--json')) console.log(JSON.stringify(out));
 else {
-  console.log(`#${at} ${d.kind} (${d.tier ?? 'not searched'}, ${out.options} options) | heuristic: ${out.heuristic} | recorded: ${out.recorded}`);
+  console.log(`#${at} ${d.kind} (${d.tier ?? 'not searched'}, ${out.options} options, decklist ${KNOW ? 'known' : 'unknown'}) | heuristic: ${out.heuristic} | recorded: ${out.recorded}`);
   for (const r of out.runs) {
     console.log(`\n${r.sims} sims (${r.simsDone} done) × ${SEEDS} seeds, ${WORKERS} workers, ${r.perSec} sims/s in one thread`);
     console.log('  choice: ' + Object.entries(r.choices).sort((a, b) => b[1] - a[1]).map(([l, n]) => `${l} ${n}/${SEEDS}`).join(' | '));

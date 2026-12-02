@@ -547,6 +547,7 @@ class UI {
       onUpdate: () => game === this.game && this.scheduleRender(),
       onEvent: (t, d) => game === this.game && this.onGameEvent(t, d),
     });
+    game.botInfo = { level: this.prefs.level, ...(this.prefs.level === 'expert' && { knowList: !!this.prefs.knowList }) };
     Object.assign(this, {
       game, pending: null, inspect: null, paused: false, modal: null, fxQueue: [], advice: null,
       prev: { scores: [0, 0], power: {}, kicks: new Set(), hand: new Set(), down: new Set(), phase: '' },
