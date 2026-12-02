@@ -22,7 +22,7 @@ Site statique pour jouer à Dreamland TCG contre des bots (Débutant heuristique
 | `index.src.html` | Gabarit HTML + CSS (`/*BUNDLE*/`, `MAT_DATA_URI`) |
 | `build.mjs` | Assemble tout en `dist/index.html` (site public) et `dist-artifact.html` (claude.ai) (modules → IIFE, worker Expert en blob) |
 | `test/replay.mjs`, `test/decks.mjs` | Rejeu d'un rapport de diagnostic ; decks de test (dont J1) |
-| `test/bot_regressions.mjs`, `test/fixtures/` | Régressions des bots sur deux rapports réels (enregistrés avant la correction de Puzzle Village) |
+| `test/bot_regressions.mjs`, `test/fixtures/` | Régressions des bots sur trois rapports réels (enregistrés avant la correction de Puzzle Village) |
 | `tools/expert/probe.mjs` | Relance la recherche de l'Expert sur une décision d'un rapport (graines, budgets) |
 | `tools/expert/paired.mjs` | Compare les options d'une décision sur des parties appariées (suite jouée par le bot ou par la recherche) |
 | `tools/duel.mjs` | Ancien bot heuristique contre nouveau, donnes échangées, decks de `decks/ref/` ou deck d'un rapport |
