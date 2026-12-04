@@ -24,6 +24,10 @@ const LASTING_KICKS = new Set(['PAS_VU_VENIR', 'BLESSURE', 'KANINE', 'MOUSTIK', 
 const UNBOUNDED_ACTS = new Set(['ISAAK1', 'FLAM2', 'DANSE_KILL', 'FUKMI', 'MANIAC1', 'CHARLY3']);
 /** Écart sous la valeur moyenne du Songe en dessous duquel une carte est remise au mulligan. */
 const MULL_MARGIN = 0.5;
+/** Persos that become inciblable for good when they enter the Arena. */
+const SAFE_ON_ENTRY = new Set(['SONIC1']);
+/** Value per remaining night of an Arena the opponent cannot fight (no Perso it may target). */
+const DENIAL = 5;
 const sigmoid = x => 1 / (1 + Math.exp(-x));
 const maxBy = (arr, f) => arr.reduce((best, x) => (best === undefined || f(x) > f(best) ? x : best), undefined);
 const minBy = (arr, f) => maxBy(arr, x => -f(x));
@@ -264,6 +268,30 @@ export class Bot {
     return this.entryValue(g, c, night) - same.reduce((a, x) => a + this.entryValue(g, x, night), 0);
   }
 
+  /**
+   * Target denial: while no Perso of the Arena may be targeted (Sonic, plus one Perso covered each night by Alana's
+   * Boîte invisible), the opponent cannot fight in its Baston. A lone Perso counts only while its partner (Alana for
+   * Sonic, Sonic for Alana) may still join it: alone for good, it stops the development of the Arena (Sonic in the
+   * Killer and Dolche decks).
+   */
+  denialValue(g, pid, arena, night) {
+    const safe = c => c.tmp.inciblable || SAFE_ON_ENTRY.has(c.id);
+    if (arena.length === 1) {
+      const [c] = arena, partner = safe(c) ? x => x.id === 'ALANA2' : c.id === 'ALANA2' ? x => SAFE_ON_ENTRY.has(x.id) : null;
+      if (!partner || !g.p(pid).reserve.concat(g.p(pid).groupe).some(partner)) return 0;
+    }
+    if (!arena.length) return 0;
+    const open = arena.filter(c => !safe(c)).length;
+    return open <= (arena.some(c => c.id === 'ALANA2') ? 1 : 0) ? DENIAL * (NIGHTS - night + 1) : 0;
+  }
+
+  /** Change of that value when `entering` joins the Arena at `night` (R40: a Perso sharing its name leaves). */
+  denialGain(g, pid, entering, night) {
+    if (!entering.length) return 0;
+    const arena = g.visibleArena(pid), after = [...arena.filter(x => !entering.some(c => sharesName(g.def(x), g.def(c)))), ...entering];
+    return this.denialValue(g, pid, after, night) - this.denialValue(g, pid, arena, night);
+  }
+
   /** Meilleur ensemble de Persos à faire entrer (somme des Auras ≤ nuit, pas de nom partagé avec l'Arène). */
   bestEntry(g, reserve, night, arena = []) {
     const cands = reserve.filter(c => g.def(c).aura <= night && !arena.some(x => sharesName(g.def(x), g.def(c))));
@@ -436,7 +464,7 @@ export class Bot {
       if (set.reduce((a, c) => a + g.aura(c), 0) > night) continue;
       // R40 : pas deux Persos qui partagent un nom (« Huam » et « Alana & Huam »)
       if (set.some((a, i) => set.some((b, j) => i < j && sharesName(g.def(a), g.def(b))))) continue;
-      let v = 0;
+      let v = this.denialGain(g, pid, set, night);
       for (const c of set) v += this.entryGain(g, pid, c, night);
       if (v > bestV) { bestV = v; best = set; }
     }
@@ -824,7 +852,7 @@ export class Bot {
   }
   /** Entry at the end of the night: the Perso plays from the next one; after the last, only a tie-break can matter. */
   finNuitGain(g, pid, c) {
-    if (g.s.night < NIGHTS) return this.entryGain(g, pid, c, g.s.night + 1);
+    if (g.s.night < NIGHTS) return this.entryGain(g, pid, c, g.s.night + 1) + this.denialGain(g, pid, [c], g.s.night + 1);
     const tied = g.p(0).renommee === g.p(1).renommee && g.visibleArena(pid).length <= g.visibleArena(1 - pid).length;
     return tied && !g.visibleArena(pid).some(x => sharesName(g.def(x), g.def(c))) ? 1 : 0;
   }
@@ -849,6 +877,8 @@ export class Bot {
       switch (req.kind) {
         case 'crepuscule': return (o.id === 'support' && (!this.supportPick(g, pid).length || this.searchesSoutien(g, req))) || (o.id === 'enter' && !this.enterPick(g, pid).length) || (o.card?.id === 'FANBOY' && !this.fanboyTargets(g, pid).length);
         case 'target': return req.title === 'Perso adverse à surveiller' && !this.fanboyTargets(g, pid).includes(o.card);
+        // Boîte invisible on a Perso already inciblable, or left in the Réserve
+        case 'protect': { const box = this.boxCands(g, pid, req); return !!box?.length && !box.includes(o); }
         // Drawing first costs the +1 of Sabba; she may not be able to act later against a « Glace » fighter (Big Nova Bang)
         case 'kickTurn': if (won && o.id.startsWith('kick:')) return this.idleKick(g, pid, o.card, kicks);
           return o.card?.id === 'SABBA' && !g.ownKicks(pid).length && g.side(pid).max - g.side(pid).turns >= 2
@@ -990,13 +1020,25 @@ export class Bot {
   cost(g, pid, req) { return this.pick(g, req, c => g.aura(c), false); }
   recycle(g, pid, req) { return this.pick(g, req, c => g.aura(c)); }
   takeBack(g, pid, req) { return this.pick(g, req, c => g.def(c).force); }
-  protect(g, pid, req) { return this.pick(g, req, c => g.aura(c)); }
+  /** Alana's Boîte invisible: Persos the opponent could target, in the Arena or about to enter it this Crépuscule. */
+  boxCands(g, pid, req) {
+    if (!req.title.startsWith('Perso qui devient inciblable')) return null;
+    const p = g.p(pid), soon = g.s.crepDone && !g.s.crepDone.enter ? this.enterPick(g, pid) : [];
+    return req.options.filter(o => o.card && !o.card.tmp.inciblable && !o.card.tmp.nightInciblable
+      && (p.arena.includes(o.card) || (soon.includes(o.card) && !SAFE_ON_ENTRY.has(o.card.id))));
+  }
+  /** The Perso whose loss costs most: the highest Aura (Tempo Temperus, or the Boîte invisible on a target). */
+  protect(g, pid, req) {
+    const box = this.boxCands(g, pid, req);
+    return box?.length ? maxBy(box, o => g.aura(o.card)).id : this.pick(g, req, c => g.aura(c));
+  }
   recruitPick(g, pid, req) { return this.pick(g, req, c => g.def(c).aura - (c.id === 'BORO' ? 10 : 0)); }
   teleportGain(g, pid, req, c) {
     const swapped = req.title.startsWith('Échanger') ? g.fighter(pid) : null; // Sauvé in extremis: this one leaves
     if (g.s.phase === 'Fin de la nuit') return this.finNuitGain(g, pid, c);
     let v = this.entryGain(g, pid, c, g.s.night);
     if (swapped && !sharesName(g.def(swapped), g.def(c))) v -= this.entryValue(g, swapped, g.s.night);
+    else if (!swapped) v += this.denialGain(g, pid, [c], g.s.night);
     return v - (c.id === 'ISAAK2' ? 0.1 : 0); // Isaak bringing himself back changes nothing
   }
   /** A Perso enters the Arena through an effect: best net gain (R40), or nobody if it is optional and useless. */

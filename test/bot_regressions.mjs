@@ -10,7 +10,9 @@ import { ExpertBot, determinize, search, searchTier, bestOf, optionKey, VALUE_MO
 import { CARDS, DECK_RULES } from '../src/data.js';
 
 const load = seed => JSON.parse(fs.readFileSync(new URL(`./fixtures/report-${seed}.json`, import.meta.url), 'utf8'));
-const REPORTS = { P1: load(708723035), P2: load(613853960), P3: load(807370304) };
+const REPORTS = { P1: load(708723035), P2: load(613853960), P3: load(807370304), P4: load(148668291) };
+/** Reports recorded before continuous markers counted for Puzzle Village. */
+const OLD_PUZZLE = new Set(['P1', 'P2', 'P3']);
 const BOT = 1; // seat of the bot in every report
 
 /**
@@ -28,9 +30,9 @@ async function replay(name, probes) {
       return rep.answers[n];
     },
   };
-  // The reports were recorded before continuous markers counted for Puzzle Village: keep the old condition here
+  // The first reports were recorded before continuous markers counted for Puzzle Village: keep the old condition there
   const spec = LIEU_ACTIONS.CRANE[1], can = spec.can;
-  spec.can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length);
+  if (OLD_PUZZLE.has(name)) spec.can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length);
   try {
     const g = new Game({ ...rep.config, names: ['Joueur', 'Bot'], agents: [agent, agent] });
     await g.run();
@@ -664,6 +666,47 @@ TESTS['D1: a Dague de givre may feed a Piege incendiaire at the Denouement'] = (
 // Equal-time duel, 400 paired deals: one night ahead won 53.0 % ± 2.8 against two (search 1.9× faster, value less optimistic)
 TESTS['A9: the Expert searches one night ahead by default'] = () => {
   assert.equal(new ExpertBot().horizon, 1);
+};
+
+// ── E2: target denial (Sonic, Alana's Boîte invisible) ───────
+const boxReq = cards => ({ kind: 'protect', min: 1, max: 1, title: 'Perso qui devient inciblable cette nuit', options: cards.map(c => ({ id: c.uid, label: c.id, card: c })) });
+TESTS['E2 P4 #5: night 1, Sonic enters alone while Alana may join him'] = () => replay('P4', {
+  async 5(g, pid, req) {
+    assert.equal(req.kind, 'enter');
+    assert.deepEqual((await new Bot().ask(g, pid, req)).map(id => labelOf(req, id).split(' ')[0]), ['Sonic']);
+  },
+});
+TESTS['E2 P4 #34: the Boîte invisible covers the exposed Perso of the Arena that is worth most, never the Réserve'] = () => replay('P4', {
+  async 34(g, pid, req) {
+    assert.equal(req.kind, 'protect');
+    assert.match(labelOf(req, await new Bot().ask(g, pid, req)), /^Alana/);
+    const opts = await kept(g, pid, req);
+    assert.deepEqual(opts.map(o => o.label.split(' ')[0]).sort(), ['Alana', 'Neil'], 'Réserve not searched');
+  },
+});
+TESTS['E2: an Arena that cannot be targeted stays so until a Perso is worth breaking it'] = async () => {
+  const { g, add } = board(3);
+  const [sonic] = add(0, 'arena', 'SONIC1', 'ALANA2');
+  sonic.tmp.inciblable = true;
+  add(0, 'reserve', 'LOCKI', 'NEIL1');
+  add(0, 'groupe', 'ASMODHEUS', 'DEBORDMAN', 'KAIN0', 'TERRENCE1');
+  assert.deepEqual(new Bot().enterPick(g, 0), []);
+  const rejoins = add(0, 'supports', 'REJOINS')[0];
+  assert.equal(await finNuit(g, rejoins), 'pass', 'Rejoins-nous ! would give a target');
+  g.s.night = 5;
+  const [asmo] = add(0, 'reserve', 'ASMODHEUS');
+  assert.deepEqual(new Bot().enterPick(g, 0).map(c => c.id), ['ASMODHEUS']);
+  // Alana acts before the entry: she covers the Perso about to enter
+  g.s.crepDone = { enter: false, support: false };
+  const alana = g.p(0).arena[1];
+  assert.equal(await new Bot().ask(g, 0, boxReq([sonic, alana, asmo, ...g.p(0).reserve.filter(c => c !== asmo)])), asmo.uid);
+};
+TESTS['E2: a lone Sonic with no Alana to join him does not hold the Arena back'] = async () => {
+  const { g, add } = board(3);
+  const [sonic] = add(0, 'arena', 'SONIC1');
+  sonic.tmp.inciblable = true;
+  add(0, 'reserve', 'LOCKI');
+  assert.deepEqual(new Bot().enterPick(g, 0).map(c => c.id), ['LOCKI']);
 };
 
 // ── Runner ───────────────────────────────────────────────────
