@@ -252,12 +252,21 @@ export class Game {
     while (this.queue.length) await this.queue.shift()();
   }
 
-  /** Vrai si un effet de `by` ne peut pas déplacer ce Perso (Tempo Temperus). */
+  /**
+   * Vrai si un effet de `by` ne peut pas déplacer ce Perso. Tempo Temperus (`tmp.protected` = joueur qui l'a posée) :
+   * seuls les effets de ce joueur peuvent encore le renvoyer, l'exiler ou l'échanger. Posée sur un Perso adverse, elle
+   * bloque donc les effets de son propriétaire (Locki ne peut plus s'exiler pour contrer).
+   */
   isProtected(card, by) {
-    if (by == null || by === card.owner || !card.tmp.protected) return false;
+    const t = card.tmp.protected;
+    if (by == null || t == null || by === t) return false;
     this.log(`${this.label(card)} est protégé par Tempo Temperus.`, card.owner);
     return true;
   }
+  /** Tempo Temperus de l'adversaire : son propriétaire ne peut plus le renvoyer, l'exiler ni l'échanger. */
+  tempoLocked(card) { const t = card.tmp.protected; return t != null && t !== card.owner; }
+  /** Un effet de son propriétaire ne peut pas faire partir ce Perso (Fan Boy, ou Tempo Temperus adverse). */
+  selfLocked(card) { return this.fanboyLocked(card) || this.tempoLocked(card); }
 
   underGroupe(card, by) {
     if (this.isProtected(card, by)) return false;
@@ -277,8 +286,8 @@ export class Game {
    */
   exile(card, by, { self = false, ownCost = false } = {}) {
     // Le mot-clé « Flocons » reste, mais l'effet d'En mission pour la Reine exige le Soutien visible
-    if (self && this.hasKw(card, 'FLOCONS') && this.hasSupport(card.owner, 'EN_MISSION')) return this.underGroupe(card, null);
-    if (this.isProtected(card, by)) return false;
+    if (self && this.hasKw(card, 'FLOCONS') && this.hasSupport(card.owner, 'EN_MISSION')) return this.underGroupe(card, card.owner);
+    if (this.isProtected(card, self ? card.owner : by)) return false;
     this.put(card, 'exil');
     this.log(`${this.label(card)} est exilé.`, card.owner);
     if (card.id === 'ALANA_HUAM' && !ownCost) this.queue.push(() => FX.onAlanaHuamExiled(this, card.owner, card));
@@ -1127,7 +1136,7 @@ export class Game {
     const ev = { kind: 'damage', by: w, label: dmg.label, dmgId: dmg.id, target };
     // Debordman : contre le dégât et s'exile à la place (obligatoire, une fois par nuit, contrable)
     const key = target && this.def(target).sub;
-    if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key)) {
+    if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key) && !this.tempoLocked(target)) {
       this.markUsed(l, key);
       this.log('Debordman contre le dégât.', l);
       const label = this.label(target);

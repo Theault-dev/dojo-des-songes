@@ -330,7 +330,7 @@ add(
   K(162, 'UPPERCUT', 'Uppercut', 'M', 2, ['BASE'], 'Victoire', "L'adversaire renvoie son combattant dans la Réserve.", 'DÉGÂT'),
   K(163, 'MEGA_MANDALE', 'Méga mandale', 'S', 3, ['BASE'], 'Victoire', "Combattant adverse face cachée, puis l'adversaire renvoie sous le Groupe une carte de sa Réserve. Contré en cas d'égalité.", 'DÉGÂT'),
   K(164, 'DEBOITAGE', 'Déboîtage de mâchoire', 'S', 3, ['BASE'], 'Victoire', 'Cherchez une carte au choix dans votre Songe.', 'DÉGÂT'),
-  S(165, 'TEMPO', 'Tempo Temperus', ['SCEAU'], 'Une fois par nuit', "Pendant votre Crépuscule, défaussez-la : un Perso de l'Arène ne peut plus être renvoyé, exilé ni échangé par l'adversaire cette nuit."),
+  S(165, 'TEMPO', 'Tempo Temperus', ['SCEAU'], 'Une fois par nuit', "Pendant votre Crépuscule, défaussez-la : ciblez un Perso de l'Arène (le vôtre ou un adverse), il ne peut plus être renvoyé, exilé ni échangé par une capacité ou un dégât adverse cette nuit."),
   S(166, 'REJOINS', 'Rejoins-nous !', ['BASE'], 'Une fois par nuit', "À la fin de la nuit, défaussez-la : avec 4+ cartes dans le Groupe, un Perso de votre Réserve entre dans l'Arène ; sinon, votre prochaine pioche obligatoire va jusqu'à 8."),
 );
 

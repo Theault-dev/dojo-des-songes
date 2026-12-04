@@ -1030,7 +1030,9 @@ export class Bot {
   /** The Perso whose loss costs most: the highest Aura (Tempo Temperus, or the Boîte invisible on a target). */
   protect(g, pid, req) {
     const box = this.boxCands(g, pid, req);
-    return box?.length ? maxBy(box, o => g.aura(o.card)).id : this.pick(g, req, c => g.aura(c));
+    if (box?.length) return maxBy(box, o => g.aura(o.card)).id;
+    const own = req.options.filter(o => !o.card || o.card.owner === pid);
+    return this.pick(g, own.length ? { ...req, options: own } : req, c => g.aura(c));
   }
   recruitPick(g, pid, req) { return this.pick(g, req, c => g.def(c).aura - (c.id === 'BORO' ? 10 : 0)); }
   teleportGain(g, pid, req, c) {

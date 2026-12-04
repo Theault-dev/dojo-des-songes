@@ -1184,7 +1184,7 @@ class UI {
     const states = [];
     if (c.tmp?.inciblable) states.push('Inciblable');
     if (c.shielded) states.push('Inciblable');
-    if (c.tmp?.protected) states.push('Protégé');
+    if (c.tmp?.protected != null) states.push(c.tmp.protected === c.owner ? 'Protégé' : 'Tempo adverse');
     if (c.tmp?.lockFaceDown) states.push('Bloqué');
     if (c.countered) states.push('Contré');
     if (c.cap != null) states.push('Max 3');
