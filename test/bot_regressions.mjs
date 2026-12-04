@@ -661,6 +661,11 @@ TESTS['D1: a Dague de givre may feed a Piege incendiaire at the Denouement'] = (
   },
 });
 
+// Equal-time duel, 400 paired deals: one night ahead won 53.0 % ± 2.8 against two (search 1.9× faster, value less optimistic)
+TESTS['A9: the Expert searches one night ahead by default'] = () => {
+  assert.equal(new ExpertBot().horizon, 1);
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

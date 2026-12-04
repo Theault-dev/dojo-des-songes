@@ -225,7 +225,7 @@ export function bestOf(stats, fallback) {
  * et renvoie une liste de stats.
  */
 export class ExpertBot extends Bot {
-  constructor({ model = VALUE_MODEL, horizon = 2, knowList = false, budget = { key: 15000, kick: 6000, mid: 2500 }, maxSims = { key: Infinity, kick: Infinity, mid: Infinity }, runner = null, onThink = null, ...rest } = {}) {
+  constructor({ model = VALUE_MODEL, horizon = 1, knowList = false, budget = { key: 15000, kick: 6000, mid: 2500 }, maxSims = { key: Infinity, kick: Infinity, mid: Infinity }, runner = null, onThink = null, ...rest } = {}) {
     super(rest);
     Object.assign(this, { knowList, budget, maxSims, onThink, model, horizon });
     this.runner = runner ?? (async job => (await search(job)).stats);

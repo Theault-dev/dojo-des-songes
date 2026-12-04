@@ -1,5 +1,5 @@
 // Runs the Expert search again on one recorded decision, with several seeds and budgets.
-//   node tools/expert/probe.mjs <report.json> <answerIndex> [--sims 200,900] [--seeds 8] [--workers 4] [--horizon 2] [--time ms]
+//   node tools/expert/probe.mjs <report.json> <answerIndex> [--sims 200,900] [--seeds 8] [--workers 4] [--horizon 1] [--time ms]
 //     [--know-list | --no-know-list] [--old-puzzle] [--json]
 // The UI splits the budget between independent workers and merges their statistics: --workers does the same, one after the other.
 // SRC=<dir> probes the sources of another checkout (also before the semantic keys: `search` then still needs `optionIds`).
@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 const args = process.argv.slice(2), opt = (name, def) => { const i = args.indexOf(`--${name}`); return i < 0 ? def : args[i + 1]; };
 const [report, at] = [args[0], +args[1]];
 const SIMS = String(opt('sims', '200,900')).split(',').map(Number), SEEDS = +opt('seeds', 8), WORKERS = +opt('workers', 4);
-const HORIZON = +opt('horizon', 2), TIME = +opt('time', 1e9);
+const HORIZON = +opt('horizon', 1), TIME = +opt('time', 1e9);
 const src = f => pathToFileURL(path.resolve(process.env.SRC ?? new URL('../../src', import.meta.url).pathname, f)).href;
 const { Game } = await import(src('engine.js'));
 const { Bot, withoutBlocked } = await import(src('bot.js'));
