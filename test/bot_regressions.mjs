@@ -709,6 +709,27 @@ TESTS['E2: a lone Sonic with no Alana to join him does not hold the Arena back']
   assert.deepEqual(new Bot().enterPick(g, 0).map(c => c.id), ['LOCKI']);
 };
 
+// Official text of Tempo Temperus: on the opposing Locki, he can no longer exile himself to counter the Boîte invisible
+TESTS['E2: Tempo Temperus goes on the opposing Locki before Alana covers the Arena'] = async () => {
+  const { g, add } = board(4);
+  const [sonic, alana] = add(0, 'arena', 'SONIC1', 'ALANA2');
+  sonic.tmp.inciblable = true;
+  const [tempo] = add(0, 'supports', 'TEMPO');
+  const [locki, freres] = add(1, 'arena', 'LOCKI', 'FRERES');
+  g.s.active = 0;
+  const crep = { kind: 'crepuscule', min: 1, max: 1, title: '', options: [
+    { id: 'act:0', label: 'Alana', card: alana, action: true }, { id: 'act:1', label: 'Tempo', card: tempo, action: true }, { id: 'end', label: 'Fin' }] };
+  assert.equal(await new Bot().ask(g, 0, crep), 'act:1');
+  const protect = { kind: 'protect', min: 1, max: 1, title: "Tempo Temperus : Perso de l'Arène ciblé (le vôtre ou un adverse)", options: [sonic, alana, locki, freres].map(c => ({ id: c.uid, label: c.id, card: c })) };
+  assert.equal(await new Bot().ask(g, 0, protect), locki.uid);
+  // Locki protected by our Tempo, or already used tonight: Alana first, Tempo is kept
+  locki.tmp.protected = 0;
+  assert.equal(await new Bot().ask(g, 0, crep), 'act:0');
+  delete locki.tmp.protected;
+  g.p(1).nightUsed.add('Armure de glace');
+  assert.equal(await new Bot().ask(g, 0, crep), 'act:0');
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {

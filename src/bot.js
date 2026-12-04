@@ -358,6 +358,9 @@ export class Bot {
     const has = id => p.hand.some(c => c.id === id) || g.visibleSupports(pid).some(c => c.id === id);
 
     const s = byCard('SEALVIA1'); if (s) return s.id;
+    // Tempo Temperus before the Boîte invisible, on the Locki that would counter it: he can no longer exile himself
+    const tempo = byCard('TEMPO');
+    if (tempo && byCard('ALANA2') && this.boxCounter(g, pid)) return tempo.id;
     for (const id of ['JERZEY1', 'DIEU_CHAT', 'FELIX', 'SAVANE2', 'EVE2', 'NAORA1', 'NAORA2', 'ALANA2', 'FANBOY', 'IMPERIAL_VEGA']) {
       const a = byCard(id);
       if (a && (id !== 'FANBOY' || this.fanboyTargets(g, pid).length)) return a.id;
@@ -370,7 +373,6 @@ export class Bot {
     if (austin && p.reserve.some(c => g.aura(c) === n + 1 && g.aura(c) >= 3)) return austin.id;
     const boro = byCard('BORO');
     if (boro && (!p.teams.has('FLOCONS') || p.groupe.some(c => g.hasKw(c, 'FLOCONS')))) return boro.id;
-    const tempo = byCard('TEMPO');
     if (tempo && n >= 3 && g.visibleArena(pid).some(c => g.aura(c) >= 4)) return tempo.id;
 
     const lieuActs = acts.filter(o => o.lieuIndex != null);
@@ -1027,10 +1029,22 @@ export class Bot {
     return req.options.filter(o => o.card && !o.card.tmp.inciblable && !o.card.tmp.nightInciblable
       && (p.arena.includes(o.card) || (soon.includes(o.card) && !SAFE_ON_ENTRY.has(o.card.id))));
   }
-  /** The Perso whose loss costs most: the highest Aura (Tempo Temperus, or the Boîte invisible on a target). */
+  /** The opposing Locki that would counter the Boîte invisible still to be activated this night. */
+  boxCounter(g, pid) {
+    const o = 1 - pid;
+    const alana = g.visibleArena(pid).some(c => c.id === 'ALANA2' && g.persoCanAct(c)) && !g.usedTonight(pid, 'Boîte invisible');
+    return alana ? g.visibleArena(o).find(c => c.id === 'LOCKI' && g.persoCanAct(c) && !g.usedTonight(o, 'Armure de glace')
+      && !g.selfLocked(c) && !g.isInciblable(c, pid)) ?? null : null;
+  }
+  /**
+   * Boîte invisible: the exposed Perso whose loss costs most. Tempo Temperus: the Locki that would counter the Boîte
+   * invisible, otherwise our Perso of highest Aura.
+   */
   protect(g, pid, req) {
     const box = this.boxCands(g, pid, req);
     if (box?.length) return maxBy(box, o => g.aura(o.card)).id;
+    const lock = req.options.find(o => o.card && o.card === this.boxCounter(g, pid));
+    if (lock) return lock.id;
     const own = req.options.filter(o => !o.card || o.card.owner === pid);
     return this.pick(g, own.length ? { ...req, options: own } : req, c => g.aura(c));
   }
