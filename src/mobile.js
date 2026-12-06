@@ -115,6 +115,14 @@ function sync() {
     const i = sel.indexOf(+el.dataset.uid);
     if (i >= 0) el.dataset.order = i + 1; else delete el.dataset.order;
   });
+  // Plateau trop haut pour l'écran : à chaque nouvelle question, il descend jusqu'aux boutons de la barre de décision
+  // (scrollTop n'écrit pas dans le DOM : pas de boucle de l'observateur)
+  if (req && req !== shownReq) {
+    shownReq = req;
+    const board = document.getElementById('board');
+    if (board && matchMedia('(max-width: 700px)').matches && board.scrollHeight > board.clientHeight) board.scrollTop = board.scrollHeight;
+  }
 }
+let shownReq = null;
 const app = document.getElementById('app');
 if (app) new MutationObserver(() => queueMicrotask(sync)).observe(app, { childList: true, subtree: true });

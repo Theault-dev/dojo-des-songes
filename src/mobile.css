@@ -21,7 +21,9 @@
   body:has(.game) { padding-block: 0; margin: 0; }
   .game { display: flex; flex-direction: column; gap: 4px; height: 100vh; padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
   @supports (height: 1dvh) { .game { height: 100dvh; } }
-  .board { flex: 1 1 auto; min-height: 0; gap: 4px; overflow: hidden; }
+  /* Si le plateau dépasse quand même (combat chargé, longue barre de décision), il défile plutôt que de couper le bas ;
+     mobile.js le fait descendre jusqu'à la barre de décision à chaque nouvelle question */
+  .board { flex: 1 1 auto; min-height: 0; gap: 4px; overflow: hidden auto; overscroll-behavior: contain; }
 
   /* ── En-tête : [Decks · nuits · outils] / [Vous · phase · Bot] ── */
   .topbar { position: static; flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 3px 6px; padding-block: 6px 4px;
