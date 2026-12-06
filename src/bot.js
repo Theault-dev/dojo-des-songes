@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import { comboSatisfied, NIGHTS } from './engine.js';
 import { sharesName, TEAMS } from './data.js';
-import { PERSO_ACTIONS, actionsFor, availableDamages, teleportCands } from './effects.js';
+import { PERSO_ACTIONS, actionsFor, availableDamages, teleportCands, unactivated } from './effects.js';
 
 const SUPPORT_PRIORITY = {
   FOUTEURS: 9, ART_DESTRUCTION: 8, SURVIVRE: 8, DANSE_KILL: 7, INDOMPTABLES: 8, FIESTA: 6, IMPERIAL_VEGA: 4,
@@ -791,7 +791,7 @@ export class Bot {
       case 'CELESTE2': return { gain: 2 * kicks.filter(k => g.kickHasKw(k, 'TITAN')).length, cost: 0, late: true };
       case 'ISAAK1': return { gain: this.extraKickGain(g, pid), cost: 1, late: true };
       case 'BAGUE_FEU': return { gain: 1, cost: 0.4, late: true };
-      case 'DEBARRASSER': return { gain: kicks.filter(k => !k.activated).length, cost: 0, late: true };
+      case 'DEBARRASSER': return { gain: unactivated(g, pid), cost: 0, late: true };
       // Nathalie ne bloque que le texte du Combo adverse (R66) : on évalue cette capacité
       case 'NATHALIE': return { gain: this.comboCapValue(g, o, g.fighter(o)) * 0.9, cost: 0.4, late: false };
       case 'ANGELITO': return { gain: 1.5, cost: 0, late: false };

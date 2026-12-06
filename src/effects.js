@@ -382,7 +382,8 @@ export function teleportCands(g, pid) {
   return [...p.reserve, ...p.groupe].filter(x => !x.faceDown
     && (g.def(x).aura <= 2 || (g.hasKw(x, 'INDOMPTABLES') && g.def(x).aura <= g.s.night)));
 }
-function unactivated(g, pid) { return g.ownKicks(pid).filter(k => !k.activated).length; }
+/** Se débarrasser des inutiles : vos Kicks posés dont la capacité n'a pas été activée (un dégât n'est pas une capacité). */
+export function unactivated(g, pid) { return g.ownKicks(pid).filter(k => g.def(k).abType === 'CAPACITÉ' && !k.activated).length; }
 
 export const SUPPORT_ACTIONS = {
   BAGUE_FEU: { window: 'combat', once: 'night',

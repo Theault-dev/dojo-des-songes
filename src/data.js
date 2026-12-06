@@ -287,7 +287,7 @@ add(
   K(139, 'BLESSURE', 'Blessure venimeuse', 'M', 2, ['VENIN'], 'Pose', "Combattant « Venin » : l'adversaire défausse une carte de sa Main."),
   K(140, 'ENVOL', 'Prendre son envol', 'B', 2, ['VIDE', 'CIEL'], 'Pose', "Combattant « Vide » ou « Ciel » : un Soutien adverse est retourné face cachée."),
   K(141, 'DANSE_VENTS', 'Danse des vents', 'M', 2, ['VIDE', 'CIEL'], 'Pose', 'Combattant « Vide » ou « Ciel » : récupérez une carte de votre Fosse.'),
-  S(142, 'DEBARRASSER', 'Se débarrasser des inutiles', ['V.NOIRS'], 'Une fois par nuit', "Team : Sealvia, Kain, Fukmi et Sonic deviennent « V.Noirs ». Combattant « V.Noirs » : un Kick adverse reçoit −X (X = vos Kicks posés sans capacité activée)."),
+  S(142, 'DEBARRASSER', 'Se débarrasser des inutiles', ['V.NOIRS'], 'Une fois par nuit', "Team : Sealvia, Kain, Fukmi et Sonic deviennent « V.Noirs ». Combattant « V.Noirs » : un Kick adverse reçoit −X (X = vos Kicks posés dont la capacité n'a pas été activée ; un dégât n'est pas une capacité)."),
   P(143, 'EXTHA', 'Extha', 'Explosion piquante', 2, ['SANG', 'KILLER', 'TRANCHANT'], 'VOYAGEUR', 'Combo activé + Victoire',
     "L'adversaire perd 1 de Renommée.", combo(2, 'B', 'S'), 'DÉGÂT'),
   P(144, 'SACHA', 'Sacha', 'Tu dois mourir', 3, ['VIDE', 'KILLER', 'TRANCHANT'], 'VOYAGEUR', 'Combo activé + Victoire',

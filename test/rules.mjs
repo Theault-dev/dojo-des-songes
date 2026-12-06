@@ -1,7 +1,7 @@
 import { Game } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { validateDeck, sharesName, CARDS, DECK_RULES } from '../src/data.js';
-import { LIEU_ACTIONS } from '../src/effects.js';
+import { LIEU_ACTIONS, SUPPORT_ACTIONS, unactivated } from '../src/effects.js';
 import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 
@@ -13,6 +13,18 @@ assert(!validateDeck({ ...base, groupe: ['HUAM', 'HUAM'] }).errors.some(e => /ex
 assert(validateDeck({ ...base, groupe: Array(5).fill('HUAM') }).errors.some(e => /exemplaires/.test(e)));
 assert(validateDeck({ ...base, groupe: [] }).ok);
 assert(!('minPersos' in DECK_RULES));
+
+// Se débarrasser des inutiles : X = vos Kicks posés dont la capacité n'a pas été activée ; un dégât (Punch) n'est pas une capacité
+{
+  const kick = (id, activated = false) => ({ id, activated });
+  const fake = kicks => ({ ownKicks: pid => kicks[pid], def: c => CARDS[c.id], fighter: () => null, hasKw: () => true });
+  const g1 = fake([[kick('PUNCH')], [kick('PUNCH')]]);
+  assert.equal(unactivated(g1, 0), 0);
+  assert.match(SUPPORT_ACTIONS.DEBARRASSER.blocked(g1, 0), /aucun/);
+  const g2 = fake([[kick('PUNCH'), kick('BOULE_FEU'), kick('LIBERER', true)], [kick('PUNCH')]]);
+  assert.equal(unactivated(g2, 0), 1);
+  assert.equal(SUPPORT_ACTIONS.DEBARRASSER.blocked(g2, 0), null);
+}
 
 // R69/R70 : ordre des mulligans et placement sous la pile
 const log = [];
