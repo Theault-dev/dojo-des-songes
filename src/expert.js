@@ -21,7 +21,20 @@ export function searchTier(req) {
   if (req.max > 1 || req.min === 0 || req.options.length < 2) return null;
   // Les Kicks reviennent souvent dans un combat : budget intermédiaire pour garder un rythme jouable.
   // Same budget for the Crépuscule: with 900 simulations, close options were decided by the noise.
-  return KEY_KINDS.has(req.kind) ? 'key' : ['kickTurn', 'crepuscule'].includes(req.kind) ? 'kick' : MID_KINDS.has(req.kind) ? 'mid' : null;
+  return KEY_KINDS.has(req.kind) ? 'key' : ['kickTurn', 'crepuscule', 'enter'].includes(req.kind) ? 'kick' : MID_KINDS.has(req.kind) ? 'mid' : null;
+}
+
+/**
+ * The question as the search sees it: a single choice, its heuristic option, and the answer to give for an option.
+ * The entry into the Arena (several Persos) becomes a choice among the best sets of the heuristic.
+ */
+export function searchable(bot, g, who, req, heur) {
+  if (req.kind === 'enter') {
+    const r = bot.entryChoices(g, who, req), same = o => o.value.length === heur.length && o.value.every(u => heur.includes(u));
+    const h = r.options.find(same);
+    return { r: h ? r : { ...r, options: [] }, heur: h?.id, answer: id => (id === h?.id ? heur : r.options.find(o => o.id === id)?.value ?? heur) };
+  }
+  return { r: bot.withoutWasted(g, who, withoutBlocked(req), heur), heur, answer: id => id };
 }
 
 const PUBLIC_ZONES = ['arena', 'reserve', 'supports', 'fosse', 'exil'];
@@ -108,6 +121,7 @@ function cardKey(g, c) {
 
 /** Same key = same move for the same player facing the same question, whatever the world. */
 export function optionKey(g, who, req, o) {
+  if (o.cards) return [who, req.kind, req.title, 'set', o.cards.map(c => cardKey(g, c)).sort().join('+')].join('|');
   const named = o.card || o.lieuIndex != null || o.dmgId; // then the trailing number of `id` is only a uid or a position
   return [who, req.kind, req.title, named ? String(o.id).replace(/\d+$/, '') : o.id, o.card ? cardKey(g, o.card) : '',
     o.lieuIndex ?? '', o.dmgId ?? '', o.countered ?? '', o.value ?? ''].join('|');
@@ -139,10 +153,10 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
         determinize(g, pid, mulberry32(worldSeed), knowList);
         stopNight = g.s.night + horizon;
       } else if (g.s.night >= stopNight) throw new Truncated(predict(model, features(g, pid)));
-      const heur = await rollout.ask(g, who, req);
-      if (!inTree) return heur;
-      const r = rollout.withoutWasted(g, who, withoutBlocked(req), heur);
-      if (!searchTier(r)) return heur;
+      const raw = await rollout.ask(g, who, req);
+      if (!inTree) return raw;
+      const { r, heur, answer } = searchable(rollout, g, who, req, raw);
+      if (!searchTier(r)) return raw;
       const groups = new Map(); // equivalent options share one edge
       for (const o of r.options) { const k = optionKey(g, who, r, o); groups.get(k)?.push(o.id) ?? groups.set(k, [o.id]); }
       const keys = [...groups.keys()], heurKey = keys.find(k => groups.get(k).includes(heur));
@@ -168,7 +182,7 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
       const edge = node.edges.get(key);
       path.push(edge);
       if (inTree) node = edge.next ??= new Node();
-      return key === heurKey ? heur : groups.get(key)[0];
+      return key === heurKey ? raw : answer(groups.get(key)[0]);
     },
   };
   const g = new Game({ decks: cfg.decks, names: ['A', 'B'], agents: [agent, agent], seed: cfg.seed, first: cfg.first });
@@ -232,10 +246,10 @@ export class ExpertBot extends Bot {
   }
 
   async ask(g, pid, req) {
-    const heuristic = await super.ask(g, pid, req);
-    const r = this.withoutWasted(g, pid, withoutBlocked(req), heuristic);
+    const raw = await super.ask(g, pid, req);
+    const { r, heur: heuristic, answer } = searchable(this, g, pid, req, raw);
     const tier = searchTier(r);
-    if (!tier || !g.config) return heuristic;
+    if (!tier || !g.config) return raw;
     this.onThink?.(true, tier);
     try {
       const stats = await this.runner({
@@ -249,7 +263,7 @@ export class ExpertBot extends Bot {
         this.note(g, `Expert ${tier}, ${list.reduce((a, s) => a + s.n, 0)} sims : ${list.map(s => `${lab(s.id)} n${s.n} ${(100 * s.w / s.n).toFixed(1)} %`).join(' | ')}`);
       }
       if (pick !== heuristic) this.note(g, `Expert ${tier} : ${[].concat(pick).map(lab).join(' + ')} au lieu de ${[].concat(heuristic).map(lab).join(' + ')}`);
-      return pick;
+      return answer(pick);
     } finally { this.onThink?.(false, tier); }
   }
 }

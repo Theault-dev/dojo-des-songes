@@ -24,6 +24,8 @@ const GROUPE_RECRUITERS = new Set(['SEALVIA1']);
 const ARENA_SWEEPS = new Set(['ASMODHEUS', 'LION4']);
 /** Weight per remaining night of the damage such a Combo would do to the opponent's Arena (entries only). */
 const SWEEP_WEIGHT = 0.3;
+/** Entry sets the Expert search compares (the heuristic one first). */
+const ENTRY_CHOICES = 4;
 /** Persos that leave or flip themselves outside of PERSO_ACTIONS (counters, Jung): Fan Boy blocks them too. */
 const SELF_MOVE_COUNTERS = new Set(['LOCKI', 'NEIL2', 'RIBA', 'BIBI', 'ELVIS', 'ALANA_HUAM', 'JUNG']);
 /** Kicks whose ability is worth something even in a lost fight (Fame, Hand, Soutiens, Réserve, next nights). */
@@ -482,12 +484,12 @@ export class Bot {
   /** Zones pleines : on recouvre le Soutien le moins utile. */
   supportSlot(g, pid, req) { return minBy(req.options, o => SUPPORT_PRIORITY[o.card?.id] ?? 3).id; }
 
-  enterPick(g, pid) {
+  /** Every entry worth something (value > 0), best first; ties keep the order of the Réserve. */
+  entrySets(g, pid) {
     const p = g.p(pid), night = g.s.night;
     // Un Perso qui partage son nom avec l'Arène la remplace : on ne le compte que s'il vaut mieux
     const cands = p.reserve.filter(c => g.aura(c) <= night && !c.faceDown);
-    const N = Math.min(cands.length, 12);
-    let best = [], bestV = 0;
+    const N = Math.min(cands.length, 12), sets = [];
     for (let mask = 1; mask < 1 << N; mask++) {
       const set = cands.filter((_, i) => mask & (1 << i));
       if (set.reduce((a, c) => a + g.aura(c), 0) > night) continue;
@@ -495,10 +497,26 @@ export class Bot {
       if (set.some((a, i) => set.some((b, j) => i < j && sharesName(g.def(a), g.def(b))))) continue;
       let v = this.denialGain(g, pid, set, night);
       for (const c of set) v += this.entryGain(g, pid, c, night);
-      if (v > bestV) { bestV = v; best = set; }
+      if (v > 0) sets.push({ set, v });
     }
+    return { cands, sets: sets.sort((a, b) => b.v - a.v) };
+  }
+  enterPick(g, pid) {
+    const { cands, sets } = this.entrySets(g, pid), night = g.s.night;
+    const best = sets[0]?.set ?? [], bestV = sets[0]?.v ?? 0;
     this.lastEntry = { night, best, bestV, cands };
     return best;
+  }
+  /**
+   * The entry as a single choice among the best sets, so that the Expert search can compare them
+   * (it only searches single choices). `value` is the answer to the real question (uids).
+   */
+  entryChoices(g, pid, req, k = ENTRY_CHOICES) {
+    const offered = new Set(req.options.map(o => o.id));
+    const options = this.entrySets(g, pid).sets.filter(s => s.set.every(c => offered.has(c.uid))).slice(0, k).map(({ set }) => ({
+      id: `set:${set.map(c => c.uid).join(',')}`, label: set.map(c => g.label(c)).join(' + '), cards: set, value: set.map(c => c.uid),
+    }));
+    return { ...req, min: 1, max: 1, options };
   }
   enter(g, pid) {
     const set = this.enterPick(g, pid), e = this.lastEntry;

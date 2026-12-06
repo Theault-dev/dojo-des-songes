@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { Game, mulberry32 } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { LIEU_ACTIONS } from '../src/effects.js';
-import { ExpertBot, determinize, search, searchTier, bestOf, optionKey, VALUE_MODEL } from '../src/expert.js';
+import { ExpertBot, determinize, search, searchTier, searchable, bestOf, optionKey, VALUE_MODEL } from '../src/expert.js';
 import { CARDS, DECK_RULES } from '../src/data.js';
 
 const load = seed => JSON.parse(fs.readFileSync(new URL(`./fixtures/report-${seed}.json`, import.meta.url), 'utf8'));
@@ -741,6 +741,25 @@ TESTS['E3: Tornado Megapunch replaces a Sealvia with nothing left to recruit whe
   add(0, 'groupe', 'ARKA', 'DOLCHE', 'LOCKI', 'ALANA2');
   g.p(1).arena = [];
   assert.deepEqual(new Bot().enterPick(g, 0).map(c => c.id), ['LOCKI']);
+};
+
+// The Expert compares entry sets: the multiple choice becomes a single choice among the best sets of the heuristic
+TESTS['E3: the entry into the Arena is searched as a choice among the best sets'] = async () => {
+  const { g, add } = board(2);
+  const cands = add(0, 'reserve', 'LOCKI', 'DEBORDMAN', 'ALANA2', 'JERZEY1');
+  const req = { kind: 'enter', min: 0, max: cands.length, title: 'Entrer', options: cands.map(c => ({ id: c.uid, label: c.id, card: c })) };
+  const bot = new Bot(), heur = await bot.ask(g, 0, req);
+  const { r, heur: h, answer } = searchable(bot, g, 0, req, heur);
+  assert.equal(searchTier(r), 'kick');
+  assert.ok(r.options.length >= 2 && r.options.length <= 4);
+  assert.equal(r.options[0].id, h, 'the heuristic set comes first');
+  assert.deepEqual(answer(h), heur);
+  for (const o of r.options) assert.ok(o.cards.reduce((a, c) => a + g.aura(c), 0) <= 2);
+  assert.deepEqual(answer(r.options[1].id), r.options[1].value);
+  // Two copies of Locki are the same move
+  const [l2] = add(0, 'reserve', 'LOCKI');
+  const keys = [cands[0], l2].map(c => optionKey(g, 0, r, { id: `set:${c.uid}`, cards: [c] }));
+  assert.equal(keys[0], keys[1]);
 };
 
 // ── Runner ───────────────────────────────────────────────────
