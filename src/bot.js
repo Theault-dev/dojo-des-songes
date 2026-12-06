@@ -15,6 +15,15 @@ const SUPPORT_PRIORITY = {
 };
 /** Valeur par nuit restante d'une capacité utile dès l'entrée dans l'Arène (pioche, recrutement, recherche). */
 const ENTRY_ABILITY = { JERZEY1: 1.1, SEALVIA1: 1.0, SAVANE2: 0.7, EVE2: 0.7, FELIX: 0.6, DIEU_CHAT: 0.5, NAORA1: 0.5, VULCAIN: 0.6, TERRENCE1: 0.4, JUNG: 0.3 };
+/** Persos whose entry ability recruits from the Groupe: worth nothing once the Groupe is empty. */
+const GROUPE_RECRUITERS = new Set(['SEALVIA1']);
+/**
+ * Combos whose damage sweeps the opponent's Arena, not only its fighter: worth entering while that Arena is small.
+ * Not Tornado Megapunch: measured negative in the Dolche deck, and the empty Groupe alone brings it in.
+ */
+const ARENA_SWEEPS = new Set(['ASMODHEUS', 'LION4']);
+/** Weight per remaining night of the damage such a Combo would do to the opponent's Arena (entries only). */
+const SWEEP_WEIGHT = 0.3;
 /** Persos that leave or flip themselves outside of PERSO_ACTIONS (counters, Jung): Fan Boy blocks them too. */
 const SELF_MOVE_COUNTERS = new Set(['LOCKI', 'NEIL2', 'RIBA', 'BIBI', 'ELVIS', 'ALANA_HUAM', 'JUNG']);
 /** Kicks whose ability is worth something even in a lost fight (Fame, Hand, Soutiens, Réserve, next nights). */
@@ -262,10 +271,28 @@ export class Bot {
     return ((d.aura ?? 0) * 1.1 + (d.combo ? 0.5 : 0) + (ENTRY_ABILITY[d.id] ?? 0)) * left;
   }
 
+  /**
+   * Same value in the real game: a recruiter is only worth the nights its Groupe can still feed, and a Combo
+   * whose damage sweeps the opponent's Arena (Météore Punition, Aqua Testamento) is worth what it would do now.
+   */
+  liveEntryValue(g, pid, c, night) {
+    const d = g.def(c), left = NIGHTS - night + 1;
+    let v = this.entryValue(g, c, night);
+    if (GROUPE_RECRUITERS.has(d.id)) v -= ENTRY_ABILITY[d.id] * Math.max(0, left - g.p(pid).groupe.length);
+    if (ARENA_SWEEPS.has(d.id)) v += SWEEP_WEIGHT * this.comboThreat(g, pid, d.id) * left;
+    return v;
+  }
+
+  /** Damage of the Combo of `id` on the best target of the opponent's Arena, above a plain damage (1). */
+  comboThreat(g, pid, id) {
+    const targets = g.visibleArena(1 - pid).filter(t => !g.isInciblable(t, pid));
+    return Math.max(0, ...targets.map(t => this.damageValue(g, pid, id, t) - 1));
+  }
+
   /** Net value of `c` entering at `night`: a Perso sharing its name leaves the Arena (R40). */
   entryGain(g, pid, c, night) {
     const same = g.visibleArena(pid).filter(x => x !== c && sharesName(g.def(x), g.def(c)));
-    return this.entryValue(g, c, night) - same.reduce((a, x) => a + this.entryValue(g, x, night), 0);
+    return this.liveEntryValue(g, pid, c, night) - same.reduce((a, x) => a + this.liveEntryValue(g, pid, x, night), 0);
   }
 
   /**
@@ -407,7 +434,7 @@ export class Bot {
   isaakGain(g, pid, isaak, canEnter) {
     const p = g.p(pid), { arena, reserve } = p, n = g.s.night;
     const entry = () => (canEnter ? (this.enterPick(g, pid), this.lastEntry.bestV) : 0);
-    const before = this.entryValue(g, isaak, n) + entry();
+    const before = this.liveEntryValue(g, pid, isaak, n) + entry();
     try {
       p.arena = arena.filter(c => c !== isaak);
       const without = p.arena;
@@ -1053,7 +1080,7 @@ export class Bot {
     const swapped = req.title.startsWith('Échanger') ? g.fighter(pid) : null; // Sauvé in extremis: this one leaves
     if (g.s.phase === 'Fin de la nuit') return this.finNuitGain(g, pid, c);
     let v = this.entryGain(g, pid, c, g.s.night);
-    if (swapped && !sharesName(g.def(swapped), g.def(c))) v -= this.entryValue(g, swapped, g.s.night);
+    if (swapped && !sharesName(g.def(swapped), g.def(c))) v -= this.liveEntryValue(g, pid, swapped, g.s.night);
     else if (!swapped) v += this.denialGain(g, pid, [c], g.s.night);
     return v - (c.id === 'ISAAK2' ? 0.1 : 0); // Isaak bringing himself back changes nothing
   }

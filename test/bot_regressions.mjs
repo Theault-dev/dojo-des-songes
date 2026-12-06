@@ -730,6 +730,19 @@ TESTS['E2: Tempo Temperus goes on the opposing Locki before Alana covers the Are
   assert.equal(await new Bot().ask(g, 0, crep), 'act:0');
 };
 
+// ── E3: a recruiter with an empty Groupe (report 368330419, night 3) ──
+TESTS['E3: Tornado Megapunch replaces a Sealvia with nothing left to recruit when the opposing Arena is small'] = async () => {
+  const { g, add } = board(3);
+  add(0, 'arena', 'SEALVIA1', 'ALANA2');
+  add(0, 'reserve', 'SEALVIA3', 'LOCKI', 'DEBORDMAN');
+  add(1, 'arena', 'JERZEY1', 'PAULY', 'RIBA', 'FRERES', 'LOCKI');
+  assert.deepEqual(new Bot().enterPick(g, 0).map(c => c.id), ['SEALVIA3']);
+  // Groupe still full: Je suis ton nouveau boss keeps recruiting, and nobody to hit yet
+  add(0, 'groupe', 'ARKA', 'DOLCHE', 'LOCKI', 'ALANA2');
+  g.p(1).arena = [];
+  assert.deepEqual(new Bot().enterPick(g, 0).map(c => c.id), ['LOCKI']);
+};
+
 // ── Runner ───────────────────────────────────────────────────
 let failed = 0;
 for (const [name, fn] of Object.entries(TESTS)) {
