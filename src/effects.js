@@ -268,7 +268,7 @@ export const PERSO_ACTIONS = {
       }, { felin: { values } });
     } },
   // Crépuscule (le vôtre)
-  BORO: { window: 'crepuscule', once: 'night', selfMove: true,
+  BORO: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     run: async (g, pid, c) => {
       g.exile(c, null, { self: true });
       await g.activate(pid, c, 'Chute de température', async () => {
@@ -285,7 +285,7 @@ export const PERSO_ACTIONS = {
   SEALVIA1: { window: 'crepuscule', once: 'night',
     blocked: (g, pid) => (g.p(pid).groupe.length ? null : 'Groupe vide'),
     run: async (g, pid, c) => g.activate(pid, c, 'Je suis ton nouveau boss', () => g.recruit(pid)) },
-  ISAAK2: { window: 'crepuscule', once: 'night', selfMove: true,
+  ISAAK2: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     run: async (g, pid, c) => {
       g.underGroupe(c, pid);
       await g.activate(pid, c, 'Téléportation', async () => {
@@ -319,9 +319,9 @@ export const PERSO_ACTIONS = {
         if (ans !== 'accept') await g.searchSonge(pid, d => d.kw.includes('FÉLIN'), 'Carte « Félin » à prendre');
       }, { felin: { values } });
     } },
-  SAVANE2: { window: 'crepuscule', once: 'night',
+  SAVANE2: { window: 'crepuscule', once: 'night', anyCrep: true,
     run: async (g, pid, c) => g.activate(pid, c, 'Fishmaker', () => fetchKeyword(g, pid, 'POISSON', 'Savane')) },
-  EVE2: { window: 'crepuscule', once: 'night',
+  EVE2: { window: 'crepuscule', once: 'night', anyCrep: true,
     run: async (g, pid, c) => g.activate(pid, c, 'Invocatrice des motifs', () => fetchKeyword(g, pid, 'MOTIF', 'Ève')) },
   ALANA2: { window: 'crepuscule', once: 'night',
     run: async (g, pid, c) => g.activate(pid, c, 'Boîte invisible', async () => {
@@ -348,7 +348,7 @@ export const PERSO_ACTIONS = {
       const t = await g.target(pid, g.visibleArena(opp(pid)), 'Perso adverse à surveiller');
       if (t) { t.tmp.fanboyBy = pid; g.log(`${g.label(t)} ne peut plus se renvoyer, s’exiler ni se retourner par sa capacité.`, pid); }
     }) },
-  VIOLETTA: { window: 'crepuscule', once: 'night', selfMove: true,
+  VIOLETTA: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     blocked: (g, pid) => (g.p(opp(pid)).reserve.length ? null : 'la Réserve adverse est vide'),
     run: async (g, pid, c) => {
       g.exile(c, null, { self: true });
@@ -357,7 +357,7 @@ export const PERSO_ACTIONS = {
         if (t) { t.tmp.nightAura = (t.tmp.nightAura || 0) + 1; g.log(`${g.label(t)} reçoit +1 d'Aura tant qu'il reste dans la Réserve.`, pid); }
       });
     } },
-  AUSTIN: { window: 'crepuscule', once: 'night', selfMove: true,
+  AUSTIN: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     blocked: (g, pid) => (g.p(pid).reserve.some(x => !x.faceDown && g.aura(x) <= g.s.night + 1) ? null : 'aucun Perso éligible dans la Réserve'),
     run: async (g, pid, c) => {
       const cands = g.p(pid).reserve.filter(x => !x.faceDown && g.aura(x) <= g.s.night + 1);
@@ -369,12 +369,25 @@ export const PERSO_ACTIONS = {
         if (pick.zone === 'arena') { pick.tmp.notInControl = true; pick.tmp.ownLocked = true; }
       });
     } },
-  DEBORDMAN: { window: 'crepuscule', once: 'night', selfMove: true,
+  DEBORDMAN: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     run: async (g, pid, c) => {
       g.exile(c, null, { self: true });
-      await g.activate(pid, c, 'Vous êtes pas prêts !', () => {
-        g.s.crepDone = { enter: false, support: false };
+      await g.activate(pid, c, 'Vous êtes pas prêts !', async () => {
         g.log("Vous pouvez refaire « Entrer dans l'Arène » et « Soutenir ».", pid);
+        if (g.s.active === pid) { g.s.crepDone = { enter: false, support: false }; return; }
+        // Crépuscule adverse : les deux actions se refont tout de suite, chacune une fois
+        const done = { enter: false, support: false }, p = g.p(pid);
+        for (let guard = 0; guard < 3; guard++) {
+          const opts = [];
+          if (!done.enter && p.reserve.some(x => !x.faceDown && g.aura(x) <= g.s.night)) opts.push({ id: 'enter', label: "Entrer dans l'Arène" });
+          if (!done.support && p.hand.some(x => g.def(x).type === 'S')) opts.push({ id: 'support', label: 'Soutenir' });
+          if (!opts.length) return;
+          const ans = await g.chooseOption(pid, 'crepuscule', 'Vous êtes pas prêts ! : vos actions', [...opts, { id: 'end', label: 'Terminer' }]);
+          if (ans === 'end') return;
+          done[ans] = true;
+          if (ans === 'enter') await g.enterArenaAction(pid); else await g.supportAction(pid);
+          await g.flush();
+        }
       });
     } },
   FRERES: { window: 'finBaston', once: 'night',
@@ -479,7 +492,7 @@ export const SUPPORT_ACTIONS = {
     } },
   // Texte officiel : « ciblez dans l'Arène un Perso » (les siens ou ceux de l'adversaire), protégé des capacités et
   // dégâts adverses. Sur un Perso adverse, ce sont les effets de son propriétaire qui ne peuvent plus le faire partir.
-  TEMPO: { window: 'crepuscule', once: 'night',
+  TEMPO: { window: 'crepuscule', once: 'night', anyCrep: true,
     blocked: (g, pid) => (tempoCands(g, pid).length ? null : 'aucun Perso ciblable dans l’Arène'),
     run: async (g, pid, c) => {
       g.discard(c);
@@ -671,7 +684,8 @@ export function actionsFor(g, pid, win) {
   for (const c of p.arena) {
     const spec = PERSO_ACTIONS[c.id];
     if (!spec || !inWin(spec) || !g.persoCanAct(c) || !onceOk(spec, c)) continue;
-    if (win === 'crepuscule' && g.s.active !== pid) continue;
+    // « Pendant le Crépuscule de votre choix » (`anyCrep`) : aussi pendant celui de l'adversaire
+    if (win === 'crepuscule' && g.s.active !== pid && !spec.anyCrep) continue;
     if (spec.selfMove && (g.fanboyLocked(c) || (spec.selfMove !== 'flip' && g.tempoLocked(c)))) continue;
     if (spec.can && !spec.can(g, pid, c)) continue;
     out.push(wrap(spec, c));
@@ -681,7 +695,7 @@ export function actionsFor(g, pid, win) {
     const spec = SUPPORT_ACTIONS[c.id];
     if (!spec || !inWin(spec) || seen.has(c.id) || !onceOk(spec, c)) continue;
     if (c.byEffectNight === g.s.night) continue; // posé par un effet : inactivable cette nuit
-    if (win === 'crepuscule' && g.s.active !== pid) continue;
+    if (win === 'crepuscule' && g.s.active !== pid && !spec.anyCrep) continue;
     if (spec.can && !spec.can(g, pid, c)) continue;
     seen.add(c.id);
     out.push(wrap(spec, c));

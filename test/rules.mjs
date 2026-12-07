@@ -1,7 +1,7 @@
 import { Game } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { validateDeck, sharesName, CARDS, DECK_RULES } from '../src/data.js';
-import { LIEU_ACTIONS, PERSO_ACTIONS, SUPPORT_ACTIONS, stripGain, unactivated } from '../src/effects.js';
+import { LIEU_ACTIONS, PERSO_ACTIONS, SUPPORT_ACTIONS, actionsFor, stripGain, unactivated } from '../src/effects.js';
 import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 
@@ -128,6 +128,27 @@ for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Gr
   t.s.combat.sides[1].effects.pop();
   // Vu de B, l'adverse est A : le −1 posé sur Étalé et le +X continu de Blocage, pas les marqueurs de B
   assert.deepEqual([...t.s.combat.sides[0].kicks, ...theirs].map(k => stripGain(t, 1, k)), [2, 0, 0, 1]); // Blocage : +X, X = 2 Kicks de B
+}
+
+// « Pendant le Crépuscule de votre choix » (Violetta, Tempo, Austin…) : aussi pendant le Crépuscule adverse ;
+// « Pendant votre Crépuscule » (Jerzey) : seulement pendant le sien. Debordman fait refaire Entrer / Soutenir tout de suite
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const card = (pid, id, uid, zone = 'arena') => ({ uid, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} });
+  t.p(1).arena.push(card(1, 'VIOLETTA', 930), card(1, 'JERZEY1', 931), card(1, 'DEBORDMAN', 932));
+  t.p(0).reserve.push(card(0, 'LOCKI', 933, 'reserve'));
+  const ids = () => actionsFor(t, 1, 'crepuscule').filter(a => a.card).map(a => a.card.id).sort();
+  t.s.active = 1;
+  assert.deepEqual(ids(), ['DEBORDMAN', 'JERZEY1', 'VIOLETTA']);
+  t.s.active = 0;
+  assert.deepEqual(ids(), ['DEBORDMAN', 'VIOLETTA'], 'pendant le Crépuscule de A');
+  t.p(1).reserve.push(card(1, 'LOCKI', 934, 'reserve'));
+  t.s.night = 2;
+  t.agents[1] = { ask: async (g, pid, req) => req.kind === 'enter' ? [934] : req.options.find(o => o.id === 'enter')?.id ?? req.options.at(-1).id };
+  t.agents[0] = { ask: async (g, pid, req) => req.options.at(-1).id };
+  await PERSO_ACTIONS.DEBORDMAN.run(t, 1, t.p(1).arena.find(c => c.id === 'DEBORDMAN'));
+  assert.ok(t.p(1).arena.some(c => c.uid === 934), 'Locki de B entre pendant le Crépuscule de A');
+  assert.ok(!t.p(1).arena.some(c => c.id === 'DEBORDMAN'), 'Debordman est exilé');
 }
 
 // R64: Plaines, ability 3 with an empty Groupe is an « impossible » option a player may still choose: no effect, no crash

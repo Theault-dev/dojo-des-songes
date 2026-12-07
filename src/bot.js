@@ -50,6 +50,9 @@ export function withoutBlocked(req) {
   return options.length ? { ...req, options } : req;
 }
 
+/** Violetta : Persos adverses de la Réserve qui peuvent entrer cette nuit et que +1 d'Aura en empêche. */
+const violettaTargets = (g, pid) => g.p(1 - pid).reserve.filter(c => !c.faceDown && g.aura(c) === g.s.night);
+
 export class Bot {
   constructor({ delay = 0 } = {}) { this.delay = delay; this.quiet = false; }
 
@@ -860,6 +863,11 @@ export class Bot {
     const cheap = acts.filter(a => a.cost <= 0 && a.gain > 0 && m <= 2);
     return cheap.length ? cheap[0].o.id : 'pass';
   }
+  /** Crépuscule adverse : Violetta tant qu'un Perso adverse peut encore entrer et que +1 d'Aura l'en empêche. */
+  window_crepuscule(g, pid, req) {
+    const vio = req.options.find(o => o.card?.id === 'VIOLETTA');
+    return vio && !g.s.crepDone?.enter && violettaTargets(g, pid).length ? vio.id : 'pass';
+  }
   window_denouement(g, pid, req) {
     const m = this.margin(g, pid);
     const a = req.options.find(o => o.action);
@@ -1025,6 +1033,10 @@ export class Bot {
     const opts = req.options.filter(o => o.card);
     if (!opts.length) return 'none';
     if (req.title.endsWith('dont retirer les marqueurs adverses')) return maxBy(opts, o => stripGain(g, pid, o.card)).id;
+    if (req.title.startsWith('Perso adverse de la Réserve (+1')) {
+      const blocked = opts.filter(o => violettaTargets(g, pid).includes(o.card));
+      return maxBy(blocked.length ? blocked : opts, o => g.aura(o.card)).id;
+    }
     const val = c => (c.zone === 'kicks' ? g.kickForce(c) + (c.markers.reduce((a, m) => a + Math.max(0, m.v), 0) * 0.3)
       : g.def(c).type === 'P' ? g.aura(c) : SUPPORT_PRIORITY[c.id] ?? 3);
     const theirs = opts.filter(o => o.card.owner !== pid);

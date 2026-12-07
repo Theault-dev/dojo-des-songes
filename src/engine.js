@@ -35,8 +35,11 @@ export function comboSatisfied(required, ranks) {
 /** Deux zones de Soutien : on peut empiler n'importe quel Soutien par-dessus un autre (règles v1.1). */
 export const SUPPORT_SLOTS = 2;
 
-/** Configuration d'un rapport pour le rejouer : ceux d'avant le mulligan unique ont fait deux mulligans. */
-export const reportConfig = rep => ({ mulligan: 'split', ...rep.config });
+/**
+ * Configuration d'un rapport pour le rejouer : ceux d'avant le mulligan unique ont fait deux mulligans, ceux d'avant
+ * la fenêtre du Crépuscule adverse ne la proposaient pas.
+ */
+export const reportConfig = rep => ({ mulligan: 'split', oppCrep: false, ...rep.config });
 
 export class GameOver extends Error {}
 
@@ -44,14 +47,16 @@ const NIGHT_TMP = ['nightAura', 'protected', 'notInControl', 'cannotFight', 'nig
 
 export class Game {
   /** decks : deux objets { id, name, lieu, groupe: [ids], songe: [ids] } */
-  constructor({ decks, names, agents, seed = Date.now(), onUpdate = () => {}, onEvent = () => {}, first = null, trace = false, mulligan = 'joint' }) {
+  constructor({ decks, names, agents, seed = Date.now(), onUpdate = () => {}, onEvent = () => {}, first = null, trace = false, mulligan = 'joint', oppCrep = true }) {
     this.onEvent = onEvent;
     this.traceOn = trace; // suivi de diagnostic (hors journal) : coupé dans les mondes simulés
     this.firstChoice = first;
     this.rand = mulberry32(seed);
     // De quoi rejouer la partie à l'identique (bot Expert) : configuration + réponses données
     // `mulligan` : 'joint' (Persos et Songe en une seule décision) ; 'split' rejoue les rapports d'avant (deux décisions)
-    this.config = { decks, seed, first, mulligan };
+    // `oppCrep` : capacités « Pendant le Crépuscule de votre choix » proposées pendant le Crépuscule adverse ; false
+    // rejoue les rapports d'avant
+    this.config = { decks, seed, first, mulligan, oppCrep };
     this.uidSeq = 0;
     this.agents = agents;
     this.onUpdate = onUpdate;
@@ -826,6 +831,7 @@ export class Game {
       this.log(`${p.name} ne fait qu'une action obligatoire (Fulguro Flash).`, pid);
     } else { flip(); recruit(); draw(); }
     await this.uniqueNames(pid);
+    await this.oppCrepWindow(pid);
 
     this.s.crepDone = { enter: false, support: false };
     for (let guard = 0; guard < 40; guard++) {
@@ -844,8 +850,27 @@ export class Game {
       else if (ans === 'support') { done.support = true; await this.supportAction(pid); }
       else if (ans.startsWith('act:')) await acts[+ans.slice(4)].run();
       await this.flush();
+      await this.oppCrepWindow(pid);
     }
     await this.endPhase();
+  }
+
+  /**
+   * Pendant le Crépuscule de `pid`, après ses actions obligatoires puis après chacune de ses actions : l'adversaire
+   * peut activer ses capacités « Pendant le Crépuscule de votre choix » (Violetta, Tempo, Austin…).
+   */
+  async oppCrepWindow(pid) {
+    if (!this.config.oppCrep) return;
+    const o = this.other(pid);
+    for (let guard = 0; guard < 10; guard++) {
+      const acts = FX.actionsFor(this, o, 'crepuscule');
+      if (!acts.length) return;
+      const ans = await this.chooseOption(o, 'window:crepuscule', `Crépuscule de ${this.pname(pid)} : activer une capacité ?`, [
+        ...acts.map((x, i) => ({ id: `act:${i}`, label: x.label, card: x.card, lieuIndex: x.lieuIndex, action: true, blocked: x.blocked })), { id: 'pass', label: 'Continuer' }]);
+      if (ans === 'pass') return;
+      await acts[+ans.slice(4)].run();
+      await this.flush();
+    }
   }
 
   async enterArenaAction(pid) {
