@@ -422,9 +422,9 @@ export class Game {
    * « une fois par nuit ». Contré, il n'annule rien mais son coût reste payé ; on peut alors en tenter un autre.
    * `o.passive` : capacité déjà activée à la pose du Kick (sa fenêtre de réponse a eu lieu).
    */
-  async offerCounter(pid, ev) {
+  async offerCounter(pid, ev, only = null) {
     for (;;) {
-      const opts = FX.counterOptions(this, pid, ev);
+      const opts = FX.counterOptions(this, pid, ev).filter(o => !only || only(o));
       if (!opts.length) return false;
       const choice = await this.chooseOption(pid, 'counter', `Contrer « ${ev.label} » ?`, [
         ...opts.map(o => ({ id: o.id, label: o.label, card: o.card, ev })),
@@ -1160,6 +1160,8 @@ export class Game {
     // Debordman : contre le dégât et s'exile à la place (obligatoire, une fois par nuit, contrable)
     const key = target && this.def(target).sub;
     if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key) && !this.tempoLocked(target)) {
+      // Les Kicks contrent d'abord (Sauvé de justesse) : Debordman ne s'exile que si le dégât passe encore
+      if (await this.offerCounter(l, ev, o => this.def(o.card).type === 'K')) return;
       this.markUsed(l, key);
       this.log('Debordman contre le dégât.', l);
       const label = this.label(target);

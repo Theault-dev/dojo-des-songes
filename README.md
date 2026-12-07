@@ -77,7 +77,7 @@ Puis publier `dist-artifact.html` avec l'outil Artifact : claude.ai ajoute lui-m
 
 ## Points de règles tranchés (voir aussi exceptions-aux-regles.md)
 - **R1** : un contre est une capacité activée, donc contrable à son tour (Locki), dans la limite de « une fois par nuit ». Contré, il n'annule rien mais son coût reste payé. Exception : Ne me déçois pas ! et Sauvé de justesse, déjà contrables à la pose du Kick.
-- **R56** : la redirection de Huam et le contre de Debordman (obligatoire, une fois par nuit) sont des capacités activées, donc contrables.
+- **R56** : la redirection de Huam et le contre de Debordman (obligatoire, une fois par nuit) sont des capacités activées, donc contrables. Les contres des Kicks (Sauvé de justesse) passent avant celui de Debordman : il ne s'exile que si le dégât n'a pas déjà été contré.
 - **Combattant** : il ne peut pas activer une capacité (contre compris) qui lui fait quitter le combat avant sa fin. Restent permis les textes qui déplacent « votre combattant » (Malice du corbeau, Sauvé de justesse…).
 - **R69/R70** : un seul mulligan pour les 10 cartes (3 Persos + 7 du Songe), chaque carte remise sous sa pile (Groupe ou Songe) dans l'ordre cliqué parmi celles de cette pile, premier joueur d'abord. Les rapports d'avant (sans `config.mulligan`) se rejouent avec les deux mulligans d'origine (`reportConfig`).
 - **Recherche d'un Perso dans le Groupe** (Boro, Savane Fishmaker, Ève Invocatrice des motifs, Royaume des 2 Déesses, Jimmy) : l'interface montre tout le Groupe dans l'ordre, du dessus vers le fond, et chaque exemplaire peut être choisi.

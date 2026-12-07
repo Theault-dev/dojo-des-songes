@@ -114,6 +114,22 @@ for (const counter of [false, true]) {
   assert.equal(deb.zone, counter ? 'groupe' : 'exil');
   assert.equal(g.usedTonight(1, 'Vous êtes pas prêts !'), true);
 }
+// Debordman : les Kicks contrent d'abord ; Sauvé de justesse joué, Debordman reste (face cachée) et ne s'exile pas
+for (const sauve of [false, true]) {
+  const { g, asked, card } = setup([['FRERES'], ['DEBORDMAN', 'JERZEY1']], [[], [sauve ? 'SAUVE' : 'non']]);
+  const deb = card(1, 'DEBORDMAN');
+  fight(g, card(0, 'FRERES'), deb);
+  const punch = g.p(0).songe[0], sv = g.p(1).songe[0];
+  Object.assign(punch, { id: 'PUNCH', zone: 'kicks', base: 2, rang: 'B', markers: [] });
+  Object.assign(sv, { id: 'SAUVE', zone: 'kicks', base: 0, rang: '★', markers: [], armed: true });
+  g.side(0).kicks.push(punch);
+  g.side(1).kicks.push(sv);
+  await g.damageStep(0, false);
+  assert.equal(asked[0], '1:SAUVE');
+  assert.equal(deb.zone, sauve ? 'arena' : 'exil');
+  assert.equal(deb.faceDown, sauve);
+  assert.equal(g.usedTonight(1, 'Vous êtes pas prêts !'), !sauve);
+}
 // Huam : sa redirection est contrable ; contrée, la cible reste la même
 for (const counter of [false, true]) {
   const { g, asked, card } = setup([['LOCKI'], ['HUAM', 'JERZEY1']], [[counter ? 'LOCKI' : 'non'], []]);
