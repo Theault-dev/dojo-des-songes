@@ -1212,7 +1212,10 @@ class UI {
     if (off) cls.push('off');
     if (warn) states.push(`Requiert ${d.kw.filter(k => k !== 'BASE').map(k => k.toLowerCase()).join('/')}`);
     if (g.s.combat && g.isFighter(c)) states.push('Combattant');
-    const markers = (c.markers ?? []).filter(m => m.v).map(m => `<span class="${m.v > 0 ? 'pos' : 'neg'}">[${m.v > 0 ? '+' : ''}${m.v}]</span>`).join('');
+    // Marqueurs posés sur la carte, puis, pour un Kick en combat, les marqueurs continus (Première Flamme, Terrence…)
+    const liveKick = d.type === 'K' && c.zone === 'kicks' && g.s.combat;
+    const markers = [...(c.markers ?? []), ...(liveKick ? g.contMarkers(c) : [])].filter(m => m.v)
+      .map(m => `<span class="${m.v > 0 ? 'pos' : 'neg'}"${m.label ? ` title="${esc(m.label)}"` : ''}>[${m.v > 0 ? '+' : ''}${m.v}]</span>`).join('');
     // Combo activé : son bonus, en grand, au milieu du combattant
     const comboOn = !small && !kick && d.type === 'P' && g.s.combat && g.isFighter(c) && g.side(c.owner).comboActive;
     const comboBig = comboOn ? (b => `<span class="combo-big ${b < 0 ? 'neg' : 'pos'}" title="Bonus de Combo">[${b < 0 ? '' : '+'}${b}]</span>`)(g.comboBonus(c.owner)) : '';
