@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import { comboSatisfied, NIGHTS } from './engine.js';
 import { sharesName, TEAMS } from './data.js';
-import { PERSO_ACTIONS, actionsFor, availableDamages, teleportCands, unactivated } from './effects.js';
+import { PERSO_ACTIONS, actionsFor, availableDamages, stripGain, teleportCands, unactivated } from './effects.js';
 
 const SUPPORT_PRIORITY = {
   FOUTEURS: 9, ART_DESTRUCTION: 8, SURVIVRE: 8, DANSE_KILL: 7, INDOMPTABLES: 8, FIESTA: 6, IMPERIAL_VEGA: 4,
@@ -795,7 +795,7 @@ export class Bot {
         const theirs = maxBy(g.ownKicks(o), k => k.base), mine = minBy(kicks, k => k.base);
         return { gain: theirs && mine ? 2 * (theirs.base - mine.base) : 0, cost: 1.5, late: true };
       }
-      case 'FUKMI': return { gain: g.ownKicks(o).reduce((a, k) => a + k.markers.filter(m => m.src === o && m.v > 0).reduce((s, m) => s + m.v, 0), 0), cost: 1, late: true };
+      case 'FUKMI': return { gain: Math.max(0, ...[...kicks, ...g.ownKicks(o)].map(k => stripGain(g, pid, k))), cost: 1, late: true };
       case 'CELESTE2': return { gain: 2 * kicks.filter(k => g.kickHasKw(k, 'TITAN')).length, cost: 0, late: true };
       case 'ISAAK1': return { gain: this.extraKickGain(g, pid), cost: 1, late: true };
       case 'BAGUE_FEU': return { gain: 1, cost: 0.4, late: true };
@@ -1024,6 +1024,7 @@ export class Bot {
   target(g, pid, req) {
     const opts = req.options.filter(o => o.card);
     if (!opts.length) return 'none';
+    if (req.title.endsWith('dont retirer les marqueurs adverses')) return maxBy(opts, o => stripGain(g, pid, o.card)).id;
     const val = c => (c.zone === 'kicks' ? g.kickForce(c) + (c.markers.reduce((a, m) => a + Math.max(0, m.v), 0) * 0.3)
       : g.def(c).type === 'P' ? g.aura(c) : SUPPORT_PRIORITY[c.id] ?? 3);
     const theirs = opts.filter(o => o.card.owner !== pid);

@@ -12,6 +12,19 @@ const opp = pid => 1 - pid;
 const nonBaseKicks = (g, pid) => g.ownKicks(pid).filter(k => !g.isBase(k));
 const kwKicks = (g, pid, kw) => g.ownKicks(pid).filter(k => g.kickHasKw(k, kw));
 const allKicks = g => [...g.ownKicks(0), ...g.ownKicks(1)];
+/** Marqueurs non nuls d'un Kick obtenus grâce aux capacités de l'adversaire de `pid`, posés ou continus (Fukmi, Sonic 3). */
+export const adverseMarkers = (g, pid, k) => [...k.markers, ...g.contMarkers(k)].filter(m => m.src === opp(pid) && m.v);
+/** Ce que `pid` gagne en Force relative à retirer les marqueurs adverses de `k`. */
+export const stripGain = (g, pid, k) => adverseMarkers(g, pid, k).reduce((a, m) => a + (k.owner === pid ? -m.v : m.v), 0);
+/** Retire à un Kick ciblé tous les marqueurs adverses : les posés pour de bon, les continus jusqu'au prochain recalcul. */
+async function stripAdverse(g, pid, title) {
+  const cands = allKicks(g).filter(k => adverseMarkers(g, pid, k).length);
+  const k = cands.length ? await g.target(pid, cands, title) : null;
+  if (!k) return;
+  k.markers = k.markers.filter(m => m.src !== opp(pid));
+  g.log(`${g.label(k)} perd ses marqueurs adverses.`, pid);
+  g.stripContinuous(k, pid);
+}
 const sharesKw = (g, k, card) => { const kw = g.keywords(card); return g.def(k).kw.some(w => kw.includes(w)); };
 
 async function boostOne(g, pid, cards, v, title) {
@@ -176,14 +189,10 @@ export const PERSO_ACTIONS = {
       });
     } },
   FUKMI: { window: 'combat', once: 'night', selfMove: 'flip',
-    blocked: (g, pid) => (allKicks(g).some(k => k.markers.some(m => m.src === opp(pid))) ? null : 'aucun marqueur adverse à retirer'),
+    blocked: (g, pid) => (allKicks(g).some(k => adverseMarkers(g, pid, k).length) ? null : 'aucun marqueur adverse à retirer'),
     run: async (g, pid, c) => {
       c.tmp.flipEndBaston = true; // « Si vous activez cette capacité » : même si elle est contrée
-      await g.activate(pid, c, 'Absorber la douleur', async () => {
-        const cands = allKicks(g).filter(k => k.markers.some(m => m.src === opp(pid)));
-        const k = await g.target(pid, cands, 'Carte dont retirer les marqueurs adverses');
-        if (k) { k.markers = k.markers.filter(m => m.src !== opp(pid)); g.log(`${g.label(k)} perd ses marqueurs adverses.`, pid); }
-      });
+      await g.activate(pid, c, 'Absorber la douleur', () => stripAdverse(g, pid, 'Carte dont retirer les marqueurs adverses'));
     } },
   CELESTE2: { window: 'combat', once: 'night',
     can: (g, pid, c) => g.isFighter(c),
@@ -996,11 +1005,7 @@ export const COMBO_CAPS = {
     g.side(pid).effects.push({ kws: [kw], v: 2, label: 'Maniac 50 %' });
     g.log(`Vos Kicks « ${kw.toLowerCase()} » reçoivent +2.`, pid);
   },
-  SONIC3: async (g, pid) => {
-    const cands = allKicks(g).filter(k => k.markers.some(m => m.src === opp(pid)));
-    const k = cands.length ? await g.target(pid, cands, 'Kick dont retirer les marqueurs adverses') : null;
-    if (k) { k.markers = k.markers.filter(m => m.src !== opp(pid)); g.log(`${g.label(k)} perd ses marqueurs adverses.`, pid); }
-  },
+  SONIC3: (g, pid) => stripAdverse(g, pid, 'Kick dont retirer les marqueurs adverses'),
   DOLCHE: async (g, pid) => {
     const p = g.p(pid), sd = g.side(pid);
     const c = await g.chooseCard(pid, 'dolcheHide', 'Aura du corbeau : carte de votre Main à poser face cachée', p.hand, { optional: true });

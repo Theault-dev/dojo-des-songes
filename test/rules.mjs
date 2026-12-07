@@ -1,7 +1,7 @@
 import { Game } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { validateDeck, sharesName, CARDS, DECK_RULES } from '../src/data.js';
-import { LIEU_ACTIONS, SUPPORT_ACTIONS, unactivated } from '../src/effects.js';
+import { LIEU_ACTIONS, PERSO_ACTIONS, SUPPORT_ACTIONS, stripGain, unactivated } from '../src/effects.js';
 import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 
@@ -93,6 +93,35 @@ for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Gr
   assert(!can(['LIBERER', 'LIBERER', 'LIBERER']), 'continuous markers');
   assert(can(['ETALE', 'PUNCH', 'PUNCH', 'PUNCH']), 'a continuous marker at 0 does not count'); // every slot of Maniac's Aura 4 is used
   assert(can(['PUNCH'], ['LIBERER']), 'the opponent\'s markers do not count');
+}
+
+// Fukmi : retire à la carte ciblée les marqueurs obtenus grâce aux capacités adverses, posés pour de bon, continus
+// (Libérer, Étalé, Maniac 50 %) jusqu'au prochain événement du combat ; les marqueurs du joueur de Fukmi restent
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const card = (pid, id, uid) => ({ uid, id, owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {} });
+  const [prev, fukmi, maniac] = [card(0, 'PREVICE', 900), card(0, 'FUKMI', 901), card(1, 'MANIAC4', 902)];
+  t.p(0).arena.push(prev, fukmi); t.p(1).arena.push(maniac);
+  const kick = (pid, id, uid) => ({ uid, id, owner: pid, zone: 'kicks', faceDown: false, markers: [], tmp: {}, base: CARDS[id].force, rang: CARDS[id].rang,
+    activated: true, countered: false, silenced: false, piege: 0, cap: null, shielded: false });
+  const theirs = [kick(1, 'LIBERER', 910), kick(1, 'ETALE', 911), kick(1, 'ETALE', 912)], etale = theirs[2];
+  etale.markers.push({ v: -1, src: 0 }); // posé par le joueur de Fukmi : il reste
+  const side = (pid, f, kicks, effects = []) => ({ pid, fighter: f.uid, max: 4, turns: kicks.length, realPosed: kicks.length, comboActive: false,
+    comboBlocked: false, comboOverride: null, comboExtra: 0, comboZero: false, puissanceMod: 0, effects, extraKw: null, hidden: null, kicks });
+  t.s.combat = { attacker: 0, sides: { 0: side(0, prev, [kick(0, 'BLOCAGE', 920)]), 1: side(1, maniac, theirs, [{ kws: ['BRUTAL'], v: 2, label: 'Maniac 50 %' }]) },
+    restrict: {}, usedCombat: new Set() };
+  t.s.combat.sides[1].comboActive = true; // le Combo de Maniac s'est déjà activé
+  t.agents[0] = { ask: async (g, pid, req) => req.options.find(o => o.card === etale)?.id ?? req.options.at(-1).id };
+  t.agents[1] = { ask: async (g, pid, req) => req.options.at(-1).id };
+  assert.equal(t.kickForce(etale), 2 + 3 + 2 - 1, 'Étalé : +3 de son texte, +2 de Maniac, −1 posé par A');
+  assert.equal(PERSO_ACTIONS.FUKMI.blocked(t, 0), null, 'des marqueurs continus adverses suffisent');
+  await PERSO_ACTIONS.FUKMI.run(t, 0, fukmi);
+  assert.equal(t.kickForce(etale), 2 - 1, 'les marqueurs adverses sont retirés, celui de A reste');
+  assert.equal(t.kickForce(theirs[0]), 2 + 3, 'les autres Kicks gardent les leurs');
+  t.log('B pose un Kick.');
+  assert.equal(t.kickForce(etale), 2 + 3 + 2 - 1, 'au recalcul suivant, les marqueurs continus reviennent');
+  // Vu de B, l'adverse est A : le −1 posé sur Étalé et le +3 continu de Blocage, pas les marqueurs de B
+  assert.deepEqual([...t.s.combat.sides[0].kicks, ...theirs].map(k => stripGain(t, 1, k)), [3, 0, 0, 1]);
 }
 
 // R64: Plaines, ability 3 with an empty Groupe is an « impossible » option a player may still choose: no effect, no crash

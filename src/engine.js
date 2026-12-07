@@ -585,7 +585,8 @@ export class Game {
    * Marqueurs [+X] « continus » d'un Kick : ceux du texte officiel qui s'appliquent « tant que » une condition
    * dure (Première Flamme, Boule de Feu, Fureur du dragon, Virtuosité, Déviation sonique adverse, effets de
    * combat des Persos, et le marqueur propre du Kick). Calculés à la volée, à leur valeur du moment.
-   * Renvoie [{ v, label }].
+   * Renvoie [{ v, label, src }] : `src` est le joueur dont la capacité donne le marqueur. Ceux d'origine adverse
+   * retirés par Fukmi ou Sonic 3 restent éteints jusqu'au prochain événement du combat (voir `stripContinuous`).
    */
   contMarkers(k) {
     const c = this.s.combat, sd = c.sides[k.owner], os = c.sides[this.other(k.owner)];
@@ -603,7 +604,7 @@ export class Game {
     for (const kk of os.kicks) {
       if (kk.id !== 'DEVIATION' || !this.kickActive(kk) || !kk.devRank || devs >= 2) continue;
       devs++;
-      if (k.rang === kk.devRank) out.push({ v: -1, label: this.def(kk).name });
+      if (k.rang === kk.devRank) out.push({ v: -1, label: this.def(kk).name, src: this.other(k.owner) });
     }
     // Marqueur propre du Kick (Libérer son potentiel, Blocage, Piège incendiaire…)
     const own = this.liveMarker(k);
@@ -613,7 +614,18 @@ export class Game {
       if (e.rang && k.rang === e.rang) out.push({ v: e.v, label: e.label });
       if (e.kws && d.kw.some(w => e.kws.includes(w))) out.push({ v: e.v, label: e.label });
     }
-    return out;
+    for (const m of out) m.src ??= k.owner; // tout le reste vient des cartes du joueur du Kick
+    const st = k.tmp.stripped;
+    return st && st.at === this.s.log.length ? out.filter(m => m.src !== this.other(st.by)) : out;
+  }
+
+  /**
+   * Fukmi, Sonic 3 : éteint les marqueurs continus d'origine adverse (vue de `pid`) de la carte `k`. Ils sont
+   * recalculés, donc reviennent, au prochain événement du combat (toute nouvelle ligne du journal : Kick posé,
+   * capacité activée, marqueur posé…). À appeler après la dernière ligne de journal de la capacité.
+   */
+  stripContinuous(k, pid) {
+    k.tmp.stripped = { by: pid, at: this.s.log.length };
   }
 
   /** Force globale d'un Kick posé. */
