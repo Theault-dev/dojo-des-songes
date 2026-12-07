@@ -148,14 +148,16 @@ export class Bot {
 
   // ── Mise en place ─────────────────────────────────────────
   /**
-   * Deux mulligans (R69/R70). `ctx.zone` : 'groupe' (3 Persos) ou 'songe' (7 cartes).
-   * L'ordre de la réponse est l'ordre de remise sous la pile : la première carte remise est la première
-   * que l'on retrouvera (recrutée ou piochée), la dernière est tout au fond.
+   * Mulligan (R69/R70). `ctx.zone` : 'both' (les 10 cartes d'un coup), ou pour les anciens rapports 'groupe'
+   * (3 Persos) puis 'songe' (7 cartes). L'ordre de la réponse est, pile par pile, l'ordre de remise sous la pile :
+   * la première carte remise est la première que l'on retrouvera (recrutée ou piochée), la dernière est tout au fond.
    */
   mulligan(g, pid, req) {
     const ids = o => o.map(x => x.id);
+    const persos = req.options.filter(o => g.def(o.card).type === 'P'), songe = req.options.filter(o => !persos.includes(o));
     if (req.ctx?.zone === 'groupe') return ids(this.persoMulligan(g, pid, req.options));
-    return ids(this.songeMulligan(g, pid, req.options));
+    if (req.ctx?.zone === 'songe') return ids(this.songeMulligan(g, pid, req.options));
+    return [...ids(songe.length ? this.songeMulligan(g, pid, songe) : []), ...ids(persos.length ? this.persoMulligan(g, pid, persos) : [])];
   }
 
   /**

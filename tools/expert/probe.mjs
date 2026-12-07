@@ -22,6 +22,8 @@ if (args.includes('--old-puzzle')) LIEU_ACTIONS.CRANE[1].can = (g, pid) => g.own
 
 // Replay up to the decision
 const rep = JSON.parse(fs.readFileSync(report, 'utf8'));
+// Reports recorded before the single mulligan made two decisions
+rep.config = { mulligan: 'split', ...rep.config };
 const KNOW = args.includes('--know-list') || (!args.includes('--no-know-list') && !!rep.bot?.knowList);
 class Reached { constructor(d) { this.d = d; } }
 let i = 0;

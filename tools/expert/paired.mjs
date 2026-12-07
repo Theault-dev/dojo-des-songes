@@ -25,6 +25,8 @@ const { LIEU_ACTIONS } = await import(src('effects.js'));
 if (args.includes('--old-puzzle')) LIEU_ACTIONS.CRANE[1].can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length); // see probe.mjs
 
 const rep = JSON.parse(fs.readFileSync(report, 'utf8'));
+// Reports recorded before the single mulligan made two decisions
+rep.config = { mulligan: 'split', ...rep.config };
 const past = rep.answers.slice(0, at);
 const KNOW = args.includes('--know-list') || (!args.includes('--no-know-list') && !!rep.bot?.knowList);
 

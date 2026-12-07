@@ -2,7 +2,7 @@
 //   node test/replay.mjs rapport.json          → vérifie le rejeu et imprime le suivi
 //   node test/replay.mjs --selftest [seed]     → joue une partie bot contre bot, en fait un rapport et le rejoue
 import fs from 'node:fs';
-import { Game } from '../src/engine.js';
+import { Game, reportConfig } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { J1 } from './decks.mjs';
 
@@ -16,7 +16,7 @@ if (arg === '--selftest') {
 
 let i = 0;
 const scripted = { ask: async () => rep.answers[i++] };
-const g = new Game({ ...rep.config, names: ['Joueur', 'Bot'], agents: [scripted, scripted], trace: true });
+const g = new Game({ ...reportConfig(rep), names: ['Joueur', 'Bot'], agents: [scripted, scripted], trace: true });
 await g.run();
 const same = JSON.stringify(g.s.result) === JSON.stringify(rep.result) && JSON.stringify(g.s.log.map(l => `N${l.night} ${l.text}`)) === JSON.stringify(rep.log);
 console.log(`Rejeu ${same ? 'identique' : 'DIFFÉRENT'} (${i}/${rep.answers.length} réponses consommées)`);

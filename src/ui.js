@@ -1077,9 +1077,17 @@ class UI {
     }
     if (req.kind === 'bastonTarget' || req.kind === 'provocTarget') return `+${g.aura(o.card)} si victoire`;
     if (req.kind === 'enter') return `Aura ${g.aura(o.card)}`;
-    // Mulligan : l'ordre de sélection est l'ordre de remise sous la pile (R69)
-    if (req.kind === 'mulligan') { const i = [...(this.pending?.selected ?? [])].indexOf(o.id); return i >= 0 ? `n° ${i + 1}` : null; }
+    // Mulligan : l'ordre de sélection est, pile par pile, l'ordre de remise sous la pile (R69)
+    if (req.kind === 'mulligan') { const r = this.mulliganRank(req, o.id); return r ? `${r.pile} n° ${r.n}` : null; }
     return null;
+  }
+
+  /** Mulligan : rang de la carte `id` parmi celles déjà désignées pour la même pile (Groupe pour un Perso, Songe sinon). */
+  mulliganRank(req, id) {
+    const isP = x => { const c = req.options.find(o => o.id === x)?.card; return !!c && this.game.def(c).type === 'P'; };
+    const same = [...(this.pending?.selected ?? [])].filter(x => isP(x) === isP(id));
+    const i = same.indexOf(id);
+    return i < 0 ? null : { pile: isP(id) ? 'Groupe' : 'Songe', n: i + 1 };
   }
 
   /** Recherche (Songe, Groupe…) : une seule carte par nom est proposée, on indique combien d'exemplaires restent dans sa zone. */
@@ -1106,8 +1114,8 @@ class UI {
     }
     if (req.kind === 'crepuscule') hints.push(`<p class="hint">Budget d'Aura pour entrer dans l'Arène cette nuit : ${g.s.night}.</p>`);
     if (req.kind === 'mulligan') {
-      const pile = req.ctx?.zone === 'groupe' ? 'le Groupe' : 'le Songe';
-      hints.push(`<p class="hint">Touchez, dans l'ordre, les cartes à remettre sous ${pile} : la première touchée passe sous la pile en premier, la dernière se retrouve tout en bas. Validez ensuite (aucune = garder la main). Votre adversaire ne voit que leur nombre.</p>`);
+      const pile = req.ctx?.zone === 'groupe' ? 'le Groupe' : req.ctx?.zone === 'songe' ? 'le Songe' : 'leur pile (Persos sous le Groupe, autres cartes sous le Songe)';
+      hints.push(`<p class="hint">Touchez, dans l'ordre, les cartes à remettre sous ${pile} : pour chaque pile, la première touchée passe dessous en premier, la dernière se retrouve tout en bas. Validez ensuite (aucune = garder la main). Votre adversaire ne voit que leur nombre.</p>`);
     }
     if (req.kind === 'counter') hints.push(`<p class="hint">Le bot active « ${esc(req.options[0].ev.label)} ».</p>`);
     if (req.kind === 'kickTurn') hints.push('<p class="hint">Touchez un Kick de votre Main pour le poser.</p>');
@@ -1118,8 +1126,18 @@ class UI {
     }
     const onBoard = new Set([...document.querySelectorAll('.board [data-uid]')].map(el => +el.dataset.uid));
     const showList = multi || cardOpts.some(o => !onBoard.has(o.card.uid)) || cardOpts.length <= 6;
-    const cardList = cardOpts.length && showList && req.kind !== 'kickTurn'
-      ? `<div class="row opts">${cardOpts.map(o => this.cardHTML(o.card, { small: true, mirror: true, optId: o.id, hint: this.optionHint(req, o), copies: this.copiesLeft(req, o) })).join('')}</div>` : '';
+    // Recherche d'un Perso du Groupe : tout le Groupe, du dessus vers le fond, pour savoir dans quel ordre viendront les recrues
+    const groupeOpts = ['recruitPick', 'search'].includes(req.kind) ? cardOpts.filter(o => o.card.zone === 'groupe' && o.card.owner != null) : [];
+    let groupeView = '';
+    if (groupeOpts.length) {
+      const byUid = new Map(groupeOpts.map(o => [o.card.uid, o]));
+      const pile = [...g.p(groupeOpts[0].card.owner).groupe].reverse();
+      groupeView = `<p class="hint">Votre Groupe, du dessus (n° 1 : prochaine recrue) vers le fond. Les cartes en clair peuvent être recrutées.</p>`
+        + `<div class="row opts groupe-view">${pile.map((c, i) => { const o = byUid.get(c.uid); return this.cardHTML(c, { small: true, mirror: true, optId: o?.id ?? '', hint: `n° ${i + 1}`, dim: !o }); }).join('')}</div>`;
+    }
+    const listOpts = cardOpts.filter(o => !groupeOpts.includes(o));
+    const cardList = listOpts.length && showList && req.kind !== 'kickTurn'
+      ? `<div class="row opts">${listOpts.map(o => this.cardHTML(o.card, { small: true, mirror: true, optId: o.id, hint: this.optionHint(req, o), copies: this.copiesLeft(req, o) })).join('')}</div>` : '';
     let key = 0;
     const isPass = o => ['pass', 'end', 'no', 'none'].includes(o.id);
     const buttons = otherOpts.map(o => {
@@ -1133,6 +1151,7 @@ class UI {
         <div class="prompt-head"><p class="prompt-title">${esc(req.title)}</p><button class="btn ghost small" data-act="advice" title="Raccourci : C">Conseil</button></div>
         ${hints.join('')}
         ${cardList}
+        ${groupeView}
         ${about.length === 1 ? `<div class="about"><div class="about-card">${this.cardHTML(about[0])}</div><div class="buttons about-btns">${buttons}${confirm}</div></div>` : `<div class="buttons">${buttons}${confirm}</div>`}
       </div>`;
   }

@@ -46,8 +46,10 @@ async function fetchKeyword(g, pid, kw, selfName) {
   const p = g.p(pid);
   const ok = c => g.def(c).kw.includes(kw) && g.def(c).name !== selfName;
   const where = { songe: 'Songe', groupe: 'Groupe', reserve: 'Réserve' };
-  // Une carte par nom et par zone, pour que le joueur choisisse aussi l'endroit
-  const cands = [...new Map(['songe', 'groupe', 'reserve'].flatMap(z => p[z].filter(ok)).map(c => [`${c.id}@${c.zone}`, c])).values()];
+  // Une carte par nom et par zone, pour que le joueur choisisse aussi l'endroit ; dans le Groupe, chaque exemplaire
+  // (à la suite) : celui que l'on recrute change l'ordre dans lequel viendront les autres
+  const uniq = [...new Map(['songe', 'groupe', 'reserve'].flatMap(z => p[z].filter(ok)).map(c => [`${c.id}@${c.zone}`, c])).values()];
+  const cands = [...uniq, ...p.groupe.filter(c => ok(c) && !uniq.includes(c))];
   if (!cands.length) { g.log(`Aucune carte « ${kw.toLowerCase()} » à prendre.`, pid); return; }
   const id = await g.chooseOption(pid, 'search', `Carte « ${kw.toLowerCase()} » à prendre (Songe, Groupe ou Réserve)`,
     cands.map(c => ({ id: c.uid, label: `${g.label(c)} — ${where[c.zone]}`, card: c })));

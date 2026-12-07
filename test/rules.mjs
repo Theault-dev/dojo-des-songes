@@ -26,16 +26,16 @@ assert(!('minPersos' in DECK_RULES));
   assert.equal(SUPPORT_ACTIONS.DEBARRASSER.blocked(g2, 0), null);
 }
 
-// R69/R70 : ordre des mulligans et placement sous la pile
+// R69/R70 : un seul mulligan (3 Persos + 7 cartes du Songe), premier joueur d'abord ; chaque carte retourne sous
+// sa pile dans l'ordre où elle a été désignée parmi celles de cette pile
 const log = [];
 class Scripted extends Bot {
   async ask(g, pid, req) {
     if (req.kind === 'mulligan') {
-      const z = req.ctx.zone;
-      const hand = req.options.map(o => o.card);
-      const pick = [...req.options].reverse().slice(0, 3);          // 3 dernières cartes, dans cet ordre
-      log.push({ pid, z, n: req.options.length, picked: pick.map(o => o.card.uid), pile: z === 'songe' ? null : null });
-      this.last = { z, pick: pick.map(o => o.card) };
+      const P = req.options.filter(o => g.def(o.card).type === 'P'), S = req.options.filter(o => !P.includes(o));
+      const pick = [S.at(-1), P.at(-1), S.at(-2), P[0], S.at(-3)]; // les deux piles mêlées
+      log.push({ pid, z: req.ctx.zone, n: req.options.length, persos: P.length });
+      this.last = pick.map(o => o.card);
       return pick.map(o => o.id);
     }
     return super.ask(g, pid, req);
@@ -43,20 +43,21 @@ class Scripted extends Bot {
 }
 const decks = [randomDeck(11, 'FEU'), randomDeck(12, 'GLACE')];
 const g = new Game({ decks, names: ['A', 'B'], agents: [new Scripted(), new Scripted()], seed: 3, first: 1 });
-// on intercepte après chaque mulligan pour vérifier le fond de la pile
-const orig = g.mulligan.bind(g);
-g.mulligan = async (pid, persos) => {
-  await orig(pid, persos);
-  const a = g.agents[pid].last; if (!a) return;
-  const pile = g.p(pid)[persos ? 'groupe' : 'songe'];
-  // première sélectionnée posée en premier → la dernière est tout en bas (index 0)
-  const n = a.pick.length, bottom = pile.slice(0, n).map(c => c.uid);
-  assert.deepEqual(bottom, [...a.pick].reverse().map(c => c.uid), `ordre sous la pile ${pid} ${persos}`);
-  g.agents[pid].last = null;
+// on intercepte après chaque mulligan pour vérifier le fond des piles et la Main
+const orig = g.jointMulligan.bind(g);
+g.jointMulligan = async pid => {
+  await orig(pid);
+  const a = g.agents[pid].last;
+  for (const persos of [false, true]) {
+    const back = a.filter(c => (g.def(c).type === 'P') === persos), pile = g.p(pid)[persos ? 'groupe' : 'songe'];
+    // première désignée posée en premier → la dernière est tout en bas (index 0)
+    assert.deepEqual(pile.slice(0, back.length).map(c => c.uid), [...back].reverse().map(c => c.uid), `ordre sous la pile ${pid} ${persos}`);
+  }
+  assert.equal(g.p(pid).hand.filter(c => g.def(c).type === 'P').length, 3, 'Persos repiochés');
+  assert.equal(g.p(pid).hand.length, 10, 'Main repiochée');
 };
 await g.run();
-const order = log.map(l => `${l.pid}:${l.z}`);
-assert.deepEqual(order.slice(0, 4), ['1:songe', '1:groupe', '0:songe', '0:groupe'], order.join(' '));
+assert.deepEqual(log.map(l => `${l.pid}:${l.z}:${l.n}:${l.persos}`), ['1:both:10:3', '0:both:10:3']);
 
 // Rules 3.2: on a tie every damage resolves, even if the first one flips or removes the other winner's fighter
 for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Groupe']]) {
@@ -101,4 +102,4 @@ for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Gr
   await LIEU_ACTIONS.PLAINES[2].run(t, 0);
 }
 
-console.log('rules OK', order.join(' '));
+console.log('rules OK', log.map(l => `${l.pid}:${l.z}`).join(' '));

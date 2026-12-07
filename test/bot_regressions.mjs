@@ -3,7 +3,7 @@
 //   node test/bot_regressions.mjs [filter]
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Game, mulberry32 } from '../src/engine.js';
+import { Game, mulberry32, reportConfig } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { LIEU_ACTIONS } from '../src/effects.js';
 import { ExpertBot, determinize, search, searchTier, searchable, bestOf, optionKey, VALUE_MODEL } from '../src/expert.js';
@@ -34,7 +34,7 @@ async function replay(name, probes) {
   const spec = LIEU_ACTIONS.CRANE[1], can = spec.can;
   if (OLD_PUZZLE.has(name)) spec.can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length);
   try {
-    const g = new Game({ ...rep.config, names: ['Joueur', 'Bot'], agents: [agent, agent] });
+    const g = new Game({ ...reportConfig(rep), names: ['Joueur', 'Bot'], agents: [agent, agent] });
     await g.run();
     assert.deepEqual(g.s.result, rep.result, `${name}: replay diverged`);
     assert.deepEqual(g.s.log.map(l => `N${l.night} ${l.text}`), rep.log, `${name}: replay log diverged`);
@@ -75,7 +75,7 @@ for (const name of ['P1', 'P2'])
 TESTS['A2: a Kick-poor hand takes back its best Kicks and keeps its Soutiens'] = async () => {
   const value = { PUNCH: 9, DEBOITAGE: 3, BOULE_FEU: 2, ETALE: 1, REJOINS: 9, MUR_FORCE: 0 };
   class Fixed extends Bot { deckCardValue(g, c) { return value[c.id] ?? 5; } }
-  const g = new Game({ ...REPORTS.P1.config, names: ['A', 'B'], agents: [null, null] });
+  const g = new Game({ ...reportConfig(REPORTS.P1), names: ['A', 'B'], agents: [null, null] });
   const options = Object.keys(value).map((id, i) => ({ id: 1000 + i, card: { id, owner: 0, zone: 'hand', markers: [], tmp: {} } }));
   const out = new Fixed().songeMulligan(g, 0, options).map(o => o.card.id);
   assert.deepEqual(out.sort(), ['ETALE', 'MUR_FORCE']);
@@ -95,7 +95,7 @@ const searchAt = (g, pid, req, opts = {}) => search({ cfg: g.config, answers: [.
 
 /** A game left in its initial state, with helpers to put cards where a test needs them. */
 function board(night = 3) {
-  const g = new Game({ ...REPORTS.P1.config, names: ['A', 'B'], agents: [null, null] });
+  const g = new Game({ ...reportConfig(REPORTS.P1), names: ['A', 'B'], agents: [null, null] });
   g.s.night = night;
   for (const p of g.s.players) for (const z of ['hand', 'reserve', 'arena', 'supports', 'fosse', 'exil', 'groupe', 'songe']) p[z] = [];
   let uid = 1000;

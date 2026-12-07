@@ -35,19 +35,23 @@ export function comboSatisfied(required, ranks) {
 /** Deux zones de Soutien : on peut empiler n'importe quel Soutien par-dessus un autre (règles v1.1). */
 export const SUPPORT_SLOTS = 2;
 
+/** Configuration d'un rapport pour le rejouer : ceux d'avant le mulligan unique ont fait deux mulligans. */
+export const reportConfig = rep => ({ mulligan: 'split', ...rep.config });
+
 export class GameOver extends Error {}
 
 const NIGHT_TMP = ['nightAura', 'protected', 'notInControl', 'cannotFight', 'nightKw', 'nightInciblable', 'auraZero', 'ownLocked'];
 
 export class Game {
   /** decks : deux objets { id, name, lieu, groupe: [ids], songe: [ids] } */
-  constructor({ decks, names, agents, seed = Date.now(), onUpdate = () => {}, onEvent = () => {}, first = null, trace = false }) {
+  constructor({ decks, names, agents, seed = Date.now(), onUpdate = () => {}, onEvent = () => {}, first = null, trace = false, mulligan = 'joint' }) {
     this.onEvent = onEvent;
     this.traceOn = trace; // suivi de diagnostic (hors journal) : coupé dans les mondes simulés
     this.firstChoice = first;
     this.rand = mulberry32(seed);
     // De quoi rejouer la partie à l'identique (bot Expert) : configuration + réponses données
-    this.config = { decks, seed, first };
+    // `mulligan` : 'joint' (Persos et Songe en une seule décision) ; 'split' rejoue les rapports d'avant (deux décisions)
+    this.config = { decks, seed, first, mulligan };
     this.uidSeq = 0;
     this.agents = agents;
     this.onUpdate = onUpdate;
@@ -699,11 +703,11 @@ export class Game {
       [...persos, ...songe].forEach(c => { c.zone = 'hand'; p.hand.push(c); });
     }
     this.log(`${this.pname(this.s.first)} commence (premier Crépuscule et première Baston).`);
-    // R69/R70 : deux mulligans partiels (Songe puis Persos) ; le premier joueur fait les deux, puis l'adversaire
+    // R69/R70 : un seul mulligan pour les 10 cartes (3 Persos + 7 du Songe) ; le premier joueur, puis l'adversaire
     this.s.phase = 'Mulligan';
     for (const pid of [this.s.first, this.other(this.s.first)]) {
-      await this.mulligan(pid, false);
-      await this.mulligan(pid, true);
+      if (this.config.mulligan === 'split') { await this.mulligan(pid, false); await this.mulligan(pid, true); }
+      else await this.jointMulligan(pid);
     }
     for (const pid of [0, 1]) {
       const p = this.p(pid);
@@ -713,21 +717,40 @@ export class Game {
   }
 
   /**
-   * Mulligan partiel (R69) : les Persos (3 cartes) ou le Songe (7 cartes) de la Main.
-   * Les cartes choisies retournent sous leur pile dans l'ordre où le joueur les a désignées (la première
-   * passe sous la pile en premier, la dernière se retrouve tout en bas), puis on repioche. L'adversaire
-   * ne voit que le nombre de cartes remises (R53).
+   * Mulligan (R69) : les 10 cartes de la Main (3 Persos + 7 du Songe) en une seule décision. Chaque carte
+   * choisie retourne sous sa pile (Persos sous le Groupe, autres sous le Songe) dans l'ordre où le joueur
+   * l'a désignée parmi celles de cette pile, puis on repioche le Songe, ensuite le Groupe.
+   */
+  async jointMulligan(pid) {
+    const p = this.p(pid);
+    if (!p.hand.length) return;
+    const back = await this.chooseCards(pid, 'mulligan', 'Mulligan : choisissez, dans l\'ordre, les cartes à remettre sous leur pile (aucune pour garder)',
+      [...p.hand], 0, p.hand.length, { ctx: { zone: 'both' } });
+    for (const persos of [false, true]) this.mulliganBack(pid, persos, back.filter(c => (this.def(c).type === 'P') === persos));
+  }
+
+  /**
+   * Mulligan partiel des anciens rapports ('split') : les Persos (3 cartes) ou le Songe (7 cartes) de la Main.
    */
   async mulligan(pid, persos) {
     const p = this.p(pid);
-    const isP = c => (this.def(c).type === 'P') === persos;
-    const pile = persos ? 'groupe' : 'songe', want = persos ? 3 : HAND_DRAW;
-    const cards = p.hand.filter(isP);
+    const cards = p.hand.filter(c => (this.def(c).type === 'P') === persos);
     if (!cards.length) return;
     const title = persos
       ? 'Mulligan des Persos : choisissez, dans l\'ordre, les cartes à remettre sous le Groupe (aucune pour garder)'
       : 'Mulligan du Songe : choisissez, dans l\'ordre, les cartes à remettre sous le Songe (aucune pour garder)';
-    const back = await this.chooseCards(pid, 'mulligan', title, cards, 0, cards.length, { ctx: { zone: pile } });
+    this.mulliganBack(pid, persos, await this.chooseCards(pid, 'mulligan', title, cards, 0, cards.length, { ctx: { zone: persos ? 'groupe' : 'songe' } }));
+  }
+
+  /**
+   * Les cartes `back` retournent sous leur pile dans l'ordre où le joueur les a désignées (la première passe
+   * sous la pile en premier, la dernière se retrouve tout en bas), puis on repioche. L'adversaire ne voit que
+   * le nombre de cartes remises (R53).
+   */
+  mulliganBack(pid, persos, back) {
+    const p = this.p(pid);
+    const isP = c => (this.def(c).type === 'P') === persos;
+    const pile = persos ? 'groupe' : 'songe', want = persos ? 3 : HAND_DRAW;
     if (!back.length) return;
     for (const c of back) this.put(c, pile, { bottom: true });
     while (p.hand.filter(isP).length < want && p[pile].length) { const c = p[pile].pop(); c.zone = 'hand'; p.hand.push(c); }

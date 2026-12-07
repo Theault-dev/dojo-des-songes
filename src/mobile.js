@@ -107,13 +107,13 @@ function sync() {
   // Mulligan : le titre long double l'aide juste dessous, on le raccourcit pour gagner de la place
   const req = ui.pending?.req;
   const title = document.querySelector('#prompt .prompt-title');
-  const short = req?.ctx?.zone === 'groupe' ? 'Mulligan des Persos' : 'Mulligan du Songe';
+  const short = { groupe: 'Mulligan des Persos', songe: 'Mulligan du Songe' }[req?.ctx?.zone] ?? 'Mulligan';
   if (title && req?.kind === 'mulligan' && title.textContent !== short) title.textContent = short; // sans effet si déjà fait : évite de relancer l'observateur
-  // Mulligan : l'ordre de sélection compte, on le numérote sur les cartes de la Main
-  const sel = ui.pending?.req.kind === 'mulligan' ? [...ui.pending.selected] : [];
+  // Mulligan : l'ordre de sélection compte pile par pile, on le numérote sur les cartes de la Main
+  const mull = ui.pending?.req.kind === 'mulligan';
   document.querySelectorAll('#hand [data-uid]').forEach(el => {
-    const i = sel.indexOf(+el.dataset.uid);
-    if (i >= 0) el.dataset.order = i + 1; else delete el.dataset.order;
+    const r = mull ? ui.mulliganRank(ui.pending.req, +el.dataset.uid) : null;
+    if (r) el.dataset.order = r.n; else delete el.dataset.order;
   });
   // Plateau trop haut pour l'écran : à chaque nouvelle question, il descend jusqu'aux boutons de la barre de décision
   // (scrollTop n'écrit pas dans le DOM : pas de boucle de l'observateur)

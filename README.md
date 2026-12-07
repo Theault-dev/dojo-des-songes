@@ -11,7 +11,7 @@ Site statique pour jouer à Dreamland TCG contre des bots (Débutant heuristique
 | `official.js` | Textes officiels des cartes (map num → [condition, texte]), tirés de l'API app.dreamlandtcg.com |
 | `data.js` | Définition des 178 cartes (Persos, Kicks, Soutiens, Lieux) ; applique `official.js` ; validation de deck (4 exemplaires maximum par carte, Persos compris) |
 | `effects.js` | Effets de cartes, déclencheurs de fin de combat, contres (`counterOptions`) |
-| `engine.js` | Moteur asynchrone : nuits, Baston, combats, Combos, contres (`offerCounter`, R1), mulligans R69/R70, Soutiens en piles, `kickForce` / `liveMarker`, suivi de diagnostic (`trace`, `report`) |
+| `engine.js` | Moteur asynchrone : nuits, Baston, combats, Combos, contres (`offerCounter`, R1), mulligan unique R69/R70, Soutiens en piles, `kickForce` / `liveMarker`, suivi de diagnostic (`trace`, `report`) |
 | `bot.js` | Bot Débutant (heuristique) ; ignore les options `blocked` (`withoutBlocked`) |
 | `expert.js` | Bot Expert **ISMCTS** (voir ci-dessous) + `VALUE_MODEL` logistique |
 | `fx.js` | Hooks d'effets visuels |
@@ -79,7 +79,8 @@ Puis publier `dist-artifact.html` avec l'outil Artifact : claude.ai ajoute lui-m
 - **R1** : un contre est une capacité activée, donc contrable à son tour (Locki), dans la limite de « une fois par nuit ». Contré, il n'annule rien mais son coût reste payé. Exception : Ne me déçois pas ! et Sauvé de justesse, déjà contrables à la pose du Kick.
 - **R56** : la redirection de Huam et le contre de Debordman (obligatoire, une fois par nuit) sont des capacités activées, donc contrables.
 - **Combattant** : il ne peut pas activer une capacité (contre compris) qui lui fait quitter le combat avant sa fin. Restent permis les textes qui déplacent « votre combattant » (Malice du corbeau, Sauvé de justesse…).
-- **R69/R70** : deux mulligans (Songe 7 cartes, puis Persos 3), cartes remises sous leur pile dans l'ordre cliqué, premier joueur d'abord, Songe repioché avant le choix des Persos.
+- **R69/R70** : un seul mulligan pour les 10 cartes (3 Persos + 7 du Songe), chaque carte remise sous sa pile (Groupe ou Songe) dans l'ordre cliqué parmi celles de cette pile, premier joueur d'abord. Les rapports d'avant (sans `config.mulligan`) se rejouent avec les deux mulligans d'origine (`reportConfig`).
+- **Recherche d'un Perso dans le Groupe** (Boro, Savane Fishmaker, Ève Invocatrice des motifs, Royaume des 2 Déesses, Jimmy) : l'interface montre tout le Groupe dans l'ordre, du dessus vers le fond, et chaque exemplaire peut être choisi.
 - **R68** : Envie de sang copie tout marqueur [+X] à sa valeur du moment (ordre Étalé/Envie choisi par le joueur si les listes diffèrent). Neil (Épée Diderot) ajoute la Force globale complète du Kick (marqueurs continus compris).
 - **R64/R65** : options impossibles visibles, marquées « — impossible : raison » ; le joueur peut se tromper.
 - Carte face cachée = carte vierge (ni nom, ni Aura, ni mot-clé). Malice du corbeau : une fois par nuit. Nathalie ne bloque que le texte du Combo, pas le bonus de Force. Fin de baston = fin de combat.
