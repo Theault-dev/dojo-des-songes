@@ -655,7 +655,7 @@ export class Game {
       }
       case 'BLOCAGE': return Math.min(3, os.realPosed);
       case 'ATTAQUE_TITANS': return Math.min(3, this.damageCardsVisible());
-      case 'ETALE': return sd.realPosed < sd.max ? 3 : 0;
+      case 'ETALE': return fk && sd.realPosed < this.aura(fk) ? 3 : 0; // the fighter's Aura, not the Kick limit (Isaak, Shun)
       case 'FOU_RAGE': {
         const ranks = sd.kicks.map(x => x.rang).filter(r => r);
         return ranks.some((r, i) => ranks.indexOf(r) !== i) ? 2 : 0;

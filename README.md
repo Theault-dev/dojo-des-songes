@@ -82,6 +82,7 @@ Puis publier `dist-artifact.html` avec l'outil Artifact : claude.ai ajoute lui-m
 - **R69/R70** : un seul mulligan pour les 10 cartes (3 Persos + 7 du Songe), chaque carte remise sous sa pile (Groupe ou Songe) dans l'ordre cliqué parmi celles de cette pile, premier joueur d'abord. Les rapports d'avant (sans `config.mulligan`) se rejouent avec les deux mulligans d'origine (`reportConfig`).
 - **Recherche d'un Perso dans le Groupe** (Boro, Savane Fishmaker, Ève Invocatrice des motifs, Royaume des 2 Déesses, Jimmy) : l'interface montre tout le Groupe dans l'ordre, du dessus vers le fond, et chaque exemplaire peut être choisi.
 - **R68** : Envie de sang copie tout marqueur [+X] à sa valeur du moment (ordre Étalé/Envie choisi par le joueur si les listes diffèrent). Neil (Épée Diderot) ajoute la Force globale complète du Kick (marqueurs continus compris).
+- **Étalé en un coup** : le [+3] tient tant que les Kicks posés restent sous l'Aura du combattant, pas sous la limite de Kicks : le Kick de plus d'Isaak (Je reviens) ne le rallume pas, Hagen Dass Cross de Shun ne l'éteint pas.
 - **R64/R65** : options impossibles visibles, marquées « — impossible : raison » ; le joueur peut se tromper.
 - Carte face cachée = carte vierge (ni nom, ni Aura, ni mot-clé). Malice du corbeau : une fois par nuit. Nathalie ne bloque que le texte du Combo, pas le bonus de Force. Fin de baston = fin de combat.
 - Rafaelo : une fois par nuit, optionnel ; Fiesta Féline se déclenche aussi via Young Infinity.

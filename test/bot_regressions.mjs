@@ -13,6 +13,8 @@ const load = seed => JSON.parse(fs.readFileSync(new URL(`./fixtures/report-${see
 const REPORTS = { P1: load(708723035), P2: load(613853960), P3: load(807370304), P4: load(148668291) };
 /** Reports recorded before continuous markers counted for Puzzle Village. */
 const OLD_PUZZLE = new Set(['P1', 'P2', 'P3']);
+/** Reports recorded while Étalé en un coup compared the posed Kicks to the Kick limit (Isaak raised it), not to the Aura. */
+const OLD_ETALE = new Set(['P1', 'P2']);
 const BOT = 1; // seat of the bot in every report
 
 /**
@@ -33,13 +35,19 @@ async function replay(name, probes) {
   // The first reports were recorded before continuous markers counted for Puzzle Village: keep the old condition there
   const spec = LIEU_ACTIONS.CRANE[1], can = spec.can;
   if (OLD_PUZZLE.has(name)) spec.can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length);
+  const liveMarker = Game.prototype.liveMarker;
+  if (OLD_ETALE.has(name)) Game.prototype.liveMarker = function (k) {
+    if (k.id !== 'ETALE' || !this.kickActive(k)) return liveMarker.call(this, k);
+    const sd = this.s.combat?.sides[k.owner];
+    return sd && sd.realPosed < sd.max ? 3 : 0;
+  };
   try {
     const g = new Game({ ...reportConfig(rep), names: ['Joueur', 'Bot'], agents: [agent, agent] });
     await g.run();
     assert.deepEqual(g.s.result, rep.result, `${name}: replay diverged`);
     assert.deepEqual(g.s.log.map(l => `N${l.night} ${l.text}`), rep.log, `${name}: replay log diverged`);
     assert.deepEqual([...done].sort(), Object.keys(probes).sort(), `${name}: some probes did not run`);
-  } finally { spec.can = can; }
+  } finally { spec.can = can; Game.prototype.liveMarker = liveMarker; }
 }
 
 const labelOf = (req, id) => req.options.find(o => o.id === id)?.label ?? id;
@@ -308,11 +316,15 @@ TESTS['A7: no activation when the extra Kick changes nothing'] = async () => {
   assert.equal(await fight({ mine: ['PUNCH', 'PUNCH'], theirs: ['DEBOITAGE'], hand: ['PUNCH'] }).window(), 'pass', 'already won');
   assert.equal(await fight({ mine: ['DEBOITAGE'], theirs: ['PUNCH', 'PUNCH', 'PUNCH', 'PUNCH'], hand: ['PUNCH'] }).window(), 'pass', 'lost anyway');
 };
-TESTS['A7: an extra slot left empty turns Etale on again'] = async () => {
-  // Posed Étalé is back to its base Force once every slot is used; one more free slot gives [+3] without any Kick
-  const s = fight({ me: 'TORO', mine: ['ETALE', 'ETALE'], theirs: ['PUNCH', 'PUNCH', 'PUNCH'], hand: ['DEBOITAGE'] });
-  assert.ok(s.g.kickActive(s.g.ownKicks(0)[0]), 'setup: Étalé is active');
-  assert.equal(await s.window(), 'act:0');
+TESTS['A7: an extra Kick from Isaak does not turn Etale on again'] = async () => {
+  // Étalé compares the posed Kicks to the fighter's Aura (Céleste: 2), not to the Kick limit that Isaak raises
+  const s = fight({ me: 'CELESTE2', mine: ['ETALE', 'ETALE'], theirs: ['PUNCH', 'PUNCH', 'PUNCH'], hand: ['DEBOITAGE'] });
+  const etale = s.g.ownKicks(0)[0];
+  assert.equal(s.g.liveMarker(etale), 0, 'every slot of the Aura is used');
+  s.g.side(0).max += 1;
+  assert.equal(s.g.liveMarker(etale), 0, 'with the extra Kick of Isaak');
+  const one = fight({ me: 'CELESTE2', mine: ['ETALE'], theirs: ['PUNCH'] });
+  assert.equal(one.g.liveMarker(one.g.ownKicks(0)[0]), 3, 'one Kick under the Aura');
 };
 TESTS['A7: the threshold of 17 is worth a Kick with Puissance des Indomptables'] = async () => {
   const mine = Array(8).fill('PUNCH'), theirs = ['DEBOITAGE'], hand = ['PUNCH'];

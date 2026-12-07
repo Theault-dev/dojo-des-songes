@@ -91,7 +91,7 @@ for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Gr
   assert(can(['PUNCH', 'MANDALE_TITAN']), 'no marker');
   assert(!can(['PUNCH', 'MANDALE_TITAN'], [], true), 'posed marker');
   assert(!can(['LIBERER', 'LIBERER', 'LIBERER']), 'continuous markers');
-  assert(can(['ETALE']), 'a continuous marker at 0 does not count');
+  assert(can(['ETALE', 'PUNCH', 'PUNCH', 'PUNCH']), 'a continuous marker at 0 does not count'); // every slot of Maniac's Aura 4 is used
   assert(can(['PUNCH'], ['LIBERER']), 'the opponent\'s markers do not count');
 }
 
