@@ -124,7 +124,7 @@ export class Bot {
   estimatePower(g, pid, fighter, opp, { known = true } = {}) {
     let n = g.aura(fighter);
     if (opp?.id === 'SHUN1' && n > 1) n -= 1;
-    if (!known) return this.blindPower(g, fighter, Math.min(n, this.kickCards(g, pid, fighter))) * this.scaleOf(g, pid);
+    if (!known) return this.blindPower(g, fighter, Math.min(n, this.kickCards(g, pid, fighter)), opp) * this.scaleOf(g, pid);
     const kicks = g.p(pid).hand.filter(c => g.def(c).type === 'K');
     const scored = kicks.map(c => ({ c, f: this.approxForce(g, g.def(c), fighter, opp) })).sort((a, b) => b.f - a.f);
     const combo = g.def(fighter).combo;
@@ -135,8 +135,8 @@ export class Bot {
       if (pick) {
         const rest = scored.filter(x => !pick.includes(x.c)).slice(0, n - pick.length);
         const withCombo = [...scored.filter(x => pick.includes(x.c)), ...rest];
-        const sumCombo = withCombo.reduce((a, x) => a + x.f, 0) + combo.bonus;
-        if (sumCombo > chosen.reduce((a, x) => a + x.f, 0)) { chosen = withCombo; bonus = combo.bonus; }
+        const cb = this.comboBonusVs(g, fighter, opp), sumCombo = withCombo.reduce((a, x) => a + x.f, 0) + cb;
+        if (sumCombo > chosen.reduce((a, x) => a + x.f, 0)) { chosen = withCombo; bonus = cb; }
       }
     }
     return chosen.reduce((a, x) => a + x.f, 0) + bonus;
@@ -152,9 +152,15 @@ export class Bot {
   }
 
   /** Puissance attendue d'un combattant dont la Main est inconnue (modèle a priori, calé sur des parties bot contre bot). */
-  blindPower(g, f, n = g.aura(f)) {
+  blindPower(g, f, n = g.aura(f), opp = null) {
     const combo = g.def(f).combo;
-    return n * 2.3 + (combo && n >= combo.ranks.length ? combo.bonus * 0.45 : 0);
+    return n * 2.3 + (combo && n >= combo.ranks.length ? this.comboBonusVs(g, f, opp) * 0.45 : 0);
+  }
+
+  /** Bonus Combo printed on the fighter, or the one its Combo sets against this opponent (Toro: 10 against a Seigneur, Kaiser or Duc). */
+  comboBonusVs(g, f, opp) {
+    if (f.id === 'TORO' && opp && ['SEIGNEUR', 'KAISER', 'DUC'].some(k => g.hasKw(opp, k))) return 10;
+    return g.def(f).combo.bonus;
   }
 
   /**
