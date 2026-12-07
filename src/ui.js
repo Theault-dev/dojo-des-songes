@@ -1212,7 +1212,10 @@ class UI {
     if (off) cls.push('off');
     if (warn) states.push(`Requiert ${d.kw.filter(k => k !== 'BASE').map(k => k.toLowerCase()).join('/')}`);
     if (g.s.combat && g.isFighter(c)) states.push('Combattant');
-    const markers = (c.markers ?? []).filter(m => m.v).map(m => `<span class="${m.v > 0 ? 'pos' : 'neg'}">${m.v > 0 ? '+' : ''}${m.v}</span>`).join('');
+    const markers = (c.markers ?? []).filter(m => m.v).map(m => `<span class="${m.v > 0 ? 'pos' : 'neg'}">[${m.v > 0 ? '+' : ''}${m.v}]</span>`).join('');
+    // Combo activé : son bonus, en grand, au milieu du combattant
+    const comboOn = !small && !kick && d.type === 'P' && g.s.combat && g.isFighter(c) && g.side(c.owner).comboActive;
+    const comboBig = comboOn ? (b => `<span class="combo-big ${b < 0 ? 'neg' : 'pos'}" title="Bonus de Combo">[${b < 0 ? '' : '+'}${b}]</span>`)(g.comboBonus(c.owner)) : '';
     return `
       <div class="${cls.join(' ')}" ${attr} tabindex="${isChoosable || mirror ? 0 : -1}" title="${esc(`${d.name}${d.sub ? ' — ' + d.sub : ''} (${numLabel(d.num)})\n${d.text}`)}">
         <div class="card-top">${badge}</div>
@@ -1222,7 +1225,7 @@ class UI {
         ${!small && d.combo ? `<div class="card-combo">${d.combo.ranks.join(' ')} <b>+${d.combo.bonus}</b></div>` : ''}
         ${!small ? `<div class="card-kw">${kws.map(k => `<span class="${added.includes(k) ? 'kw-add' : ''}" title="${esc((added.includes(k) ? 'Mot-clé gagné en jeu. ' : '') + (KW_HELP[k] ?? ''))}">${esc(k.toLowerCase())}</span>`).join('')}</div>` : ''}
         ${added.length && (small || cls.includes('art')) ? `<div class="kw-add-strip">${added.map(k => `<span class="kw-add">${esc(k.toLowerCase())}</span>`).join('')}</div>` : ''}
-        ${markers ? `<div class="markers">${markers}</div>` : ''}
+        ${markers || comboBig ? `<div class="card-center">${comboBig}${markers ? `<div class="markers">${markers}</div>` : ''}</div>` : ''}
         ${states.length || hint ? `<div class="card-foot">${states.length ? `<div class="card-state">${states.map(s => `<span>${esc(s)}</span>`).join('')}</div>` : ''}${hint ? `<div class="card-hint">${esc(hint)}</div>` : ''}</div>` : ''}
         ${fresh ? '<span class="new-dot" title="Piochée cette nuit"></span>' : ''}
         ${copies != null ? `<span class="copies-n" title="Exemplaires restants">×${copies}</span>` : ''}

@@ -79,6 +79,8 @@
   .card .type, .card-sub, .card-num, .card-combo, .card-kw, .card-foot, .kw-add-strip, .down-label, .card-state { display: none; }
   .card-name { font-size: 7.5px; line-height: 1.1; -webkit-line-clamp: 3; }
   .markers span { font-size: 8px; padding: 1px 2px; }
+  .combo-big { font-size: 13px; padding: 2px 4px; }
+  .card.art .badge.mod { top: 2px; right: 2px; }
   .new-dot { width: 7px; height: 7px; }
 
   /* ── Combat : une ligne par camp (combattant · Kicks · Puissance) ── */

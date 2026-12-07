@@ -154,7 +154,8 @@ button { font: inherit; color: inherit; }
 
 .card-top { display: flex; justify-content: space-between; align-items: center; min-height: 22px; }
 .badge { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; display: grid; place-items: center; font: 700 12px/1 var(--f-mono); background: var(--fam); color: var(--ink); font-variant-numeric: tabular-nums; }
-.badge.mod { background: var(--dawn); color: var(--dawn-ink); }
+.badge.mod { background: #b9f3cc; color: #000; }
+.card.art .badge.mod { position: absolute; top: 4px; right: 4px; }
 .badge.sup { background: transparent; border: 1px solid var(--fam); color: var(--fam); }
 .rank { font: 400 16px/1 var(--f-display); color: var(--fam); }
 .card-name { font-weight: 800; font-size: 12.5px; line-height: 1.15; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: none; }
@@ -333,10 +334,13 @@ button.count { cursor: pointer; } button.count:hover { color: var(--fg); backgro
 .card.dim { opacity: .4; filter: saturate(.5); }
 .card.advised { box-shadow: 0 0 0 3px var(--good), 0 0 18px color-mix(in srgb, var(--good) 45%, transparent) !important; }
 .btn.advised { box-shadow: 0 0 0 2px var(--good); }
-.markers { display: flex; flex-wrap: wrap; gap: 3px; }
-.markers span { font: 700 10px/1 var(--f-mono); padding: 2px 4px; border-radius: 4px; }
-.markers .pos { background: color-mix(in srgb, var(--good) 25%, transparent); color: var(--good); }
-.markers .neg { background: color-mix(in srgb, var(--bad) 25%, transparent); color: var(--bad); }
+/* Bonus et malus posés sur la carte, et Combo activé : au milieu de la carte */
+.card-center { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); display: grid; justify-items: center; gap: 4px; pointer-events: none; z-index: 1; }
+.markers { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.markers span, .combo-big { font: 700 11px/1 var(--f-mono); padding: 3px 4px; border-radius: 4px; color: #000; box-shadow: 0 1px 4px rgb(0 0 0 / .45); }
+.combo-big { font-size: 22px; padding: 4px 7px; border-radius: 6px; }
+.markers .pos, .combo-big.pos { background: #a9d4ff; }
+.markers .neg, .combo-big.neg { background: #ffb3b3; }
 .card-hint { margin-top: auto; font: 700 10px/1.2 var(--f-mono); color: var(--dawn); }
 .new-dot { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--dawn); box-shadow: 0 0 8px var(--dawn); }
 .card.drawn { animation: cardIn .4s ease-out; }
