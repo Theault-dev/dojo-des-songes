@@ -585,8 +585,9 @@ export class Game {
    * Marqueurs [+X] « continus » d'un Kick : ceux du texte officiel qui s'appliquent « tant que » une condition
    * dure (Première Flamme, Boule de Feu, Fureur du dragon, Virtuosité, Déviation sonique adverse, effets de
    * combat des Persos, et le marqueur propre du Kick). Calculés à la volée, à leur valeur du moment.
-   * Renvoie [{ v, label, src }] : `src` est le joueur dont la capacité donne le marqueur. Ceux d'origine adverse
-   * retirés par Fukmi ou Sonic 3 restent éteints jusqu'au prochain événement du combat (voir `stripContinuous`).
+   * Renvoie [{ v, label, src, key }] : `src` est le joueur dont la capacité donne le marqueur, `key` sa source (le
+   * Kick qui le donne, l'effet de Perso, ou 'own' pour le [+X] du texte du Kick). Ceux que Fukmi ou Sonic 3 ont
+   * retirés ne reviennent pas de ce combat (voir `stripContinuous`).
    */
   contMarkers(k) {
     const c = this.s.combat, sd = c.sides[k.owner], os = c.sides[this.other(k.owner)];
@@ -594,38 +595,40 @@ export class Game {
     let boules = 0, fureurs = 0, virt = false;
     for (const kk of sd.kicks) {
       if (!this.kickActive(kk)) continue;
-      if (kk.id === 'PREMIERE_FLAMME' && d.kw.includes('FEU')) out.push({ v: 1, label: this.def(kk).name });
-      if (kk.id === 'BOULE_FEU' && boules < 2) { boules++; if (k.rang === 'M') out.push({ v: 1, label: this.def(kk).name }); }
-      if (kk.id === 'FUREUR' && fureurs < 2) { fureurs++; if (this.isInciblable(k, this.other(k.owner))) out.push({ v: 1, label: this.def(kk).name }); }
-      if (kk.id === 'VIRTUOSITE' && kk.virtRank && !virt) { virt = true; if (k.rang === kk.virtRank) out.push({ v: 2, label: this.def(kk).name }); }
+      if (kk.id === 'PREMIERE_FLAMME' && d.kw.includes('FEU')) out.push({ v: 1, label: this.def(kk).name, key: kk.uid });
+      if (kk.id === 'BOULE_FEU' && boules < 2) { boules++; if (k.rang === 'M') out.push({ v: 1, label: this.def(kk).name, key: kk.uid }); }
+      if (kk.id === 'FUREUR' && fureurs < 2) { fureurs++; if (this.isInciblable(k, this.other(k.owner))) out.push({ v: 1, label: this.def(kk).name, key: kk.uid }); }
+      if (kk.id === 'VIRTUOSITE' && kk.virtRank && !virt) { virt = true; if (k.rang === kk.virtRank) out.push({ v: 2, label: this.def(kk).name, key: kk.uid }); }
     }
     // Déviation sonique adverse : les Kicks du Rang ciblé reçoivent −1 (2 activations max)
     let devs = 0;
     for (const kk of os.kicks) {
       if (kk.id !== 'DEVIATION' || !this.kickActive(kk) || !kk.devRank || devs >= 2) continue;
       devs++;
-      if (k.rang === kk.devRank) out.push({ v: -1, label: this.def(kk).name, src: this.other(k.owner) });
+      if (k.rang === kk.devRank) out.push({ v: -1, label: this.def(kk).name, src: this.other(k.owner), key: kk.uid });
     }
     // Marqueur propre du Kick (Libérer son potentiel, Blocage, Piège incendiaire…)
     const own = this.liveMarker(k);
-    if (own) out.push({ v: own, label: this.def(k).name });
+    if (own) out.push({ v: own, label: this.def(k).name, key: 'own' });
     // Effets de combat des Persos (Epony, Terrence, Maniac, Angélito…)
     for (const e of sd.effects) {
-      if (e.rang && k.rang === e.rang) out.push({ v: e.v, label: e.label });
-      if (e.kws && d.kw.some(w => e.kws.includes(w))) out.push({ v: e.v, label: e.label });
+      if (e.rang && k.rang === e.rang) out.push({ v: e.v, label: e.label, key: e });
+      if (e.kws && d.kw.some(w => e.kws.includes(w))) out.push({ v: e.v, label: e.label, key: e });
     }
     for (const m of out) m.src ??= k.owner; // tout le reste vient des cartes du joueur du Kick
     const st = k.tmp.stripped;
-    return st && st.at === this.s.log.length ? out.filter(m => m.src !== this.other(st.by)) : out;
+    return st?.combat === c ? out.filter(m => !st.keys.has(m.key)) : out;
   }
 
   /**
-   * Fukmi, Sonic 3 : éteint les marqueurs continus d'origine adverse (vue de `pid`) de la carte `k`. Ils sont
-   * recalculés, donc reviennent, au prochain événement du combat (toute nouvelle ligne du journal : Kick posé,
-   * capacité activée, marqueur posé…). À appeler après la dernière ligne de journal de la capacité.
+   * Fukmi, Sonic 3 : retire à la carte `k` les marqueurs continus d'origine adverse (vue de `pid`). Un [+X] est un
+   * marqueur : il saute pour le reste du combat, même si X varie ensuite (Blocage, Libérer) ou si sa condition se
+   * remplit de nouveau. Seuls ceux qui valent autre chose que 0 sont retirés (R68) ; une source apparue ensuite
+   * (nouvelle Première Flamme) donne bien son marqueur.
    */
   stripContinuous(k, pid) {
-    k.tmp.stripped = { by: pid, at: this.s.log.length };
+    const c = this.s.combat, st = k.tmp.stripped?.combat === c ? k.tmp.stripped : (k.tmp.stripped = { combat: c, keys: new Set() });
+    for (const m of this.contMarkers(k)) if (m.src === this.other(pid) && m.v) st.keys.add(m.key);
   }
 
   /** Force globale d'un Kick posé. */

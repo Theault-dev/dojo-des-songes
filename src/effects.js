@@ -16,7 +16,7 @@ const allKicks = g => [...g.ownKicks(0), ...g.ownKicks(1)];
 export const adverseMarkers = (g, pid, k) => [...k.markers, ...g.contMarkers(k)].filter(m => m.src === opp(pid) && m.v);
 /** Ce que `pid` gagne en Force relative à retirer les marqueurs adverses de `k`. */
 export const stripGain = (g, pid, k) => adverseMarkers(g, pid, k).reduce((a, m) => a + (k.owner === pid ? -m.v : m.v), 0);
-/** Retire à un Kick ciblé tous les marqueurs adverses : les posés pour de bon, les continus jusqu'au prochain recalcul. */
+/** Retire à un Kick ciblé tous les marqueurs adverses, posés ou continus, pour le reste du combat. */
 async function stripAdverse(g, pid, title) {
   const cands = allKicks(g).filter(k => adverseMarkers(g, pid, k).length);
   const k = cands.length ? await g.target(pid, cands, title) : null;

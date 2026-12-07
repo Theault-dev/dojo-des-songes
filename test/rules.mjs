@@ -95,8 +95,9 @@ for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Gr
   assert(can(['PUNCH'], ['LIBERER']), 'the opponent\'s markers do not count');
 }
 
-// Fukmi : retire à la carte ciblée les marqueurs obtenus grâce aux capacités adverses, posés pour de bon, continus
-// (Libérer, Étalé, Maniac 50 %) jusqu'au prochain événement du combat ; les marqueurs du joueur de Fukmi restent
+// Fukmi : retire à la carte ciblée les marqueurs obtenus grâce aux capacités adverses, posés ou continus ([+X] du
+// texte du Kick comme d'autres cartes : Étalé, Maniac 50 %), pour le reste du combat, même si X ou la condition
+// change ; une source apparue ensuite donne son marqueur. Les marqueurs du joueur de Fukmi restent.
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
   const card = (pid, id, uid) => ({ uid, id, owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {} });
@@ -119,9 +120,14 @@ for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Gr
   assert.equal(t.kickForce(etale), 2 - 1, 'les marqueurs adverses sont retirés, celui de A reste');
   assert.equal(t.kickForce(theirs[0]), 2 + 3, 'les autres Kicks gardent les leurs');
   t.log('B pose un Kick.');
-  assert.equal(t.kickForce(etale), 2 + 3 + 2 - 1, 'au recalcul suivant, les marqueurs continus reviennent');
-  // Vu de B, l'adverse est A : le −1 posé sur Étalé et le +3 continu de Blocage, pas les marqueurs de B
-  assert.deepEqual([...t.s.combat.sides[0].kicks, ...theirs].map(k => stripGain(t, 1, k)), [3, 0, 0, 1]);
+  assert.equal(t.kickForce(etale), 2 - 1, 'ils ne reviennent pas au recalcul suivant');
+  t.s.combat.sides[1].realPosed = 2;
+  assert.equal(t.kickForce(etale), 2 - 1, 'même si X change, le [+X] a sauté');
+  t.s.combat.sides[1].effects.push({ rang: 'M', v: 1, label: 'Le numéro 2' });
+  assert.equal(t.kickForce(etale), 2 - 1 + 1, 'un marqueur obtenu après Fukmi s\'applique');
+  t.s.combat.sides[1].effects.pop();
+  // Vu de B, l'adverse est A : le −1 posé sur Étalé et le +X continu de Blocage, pas les marqueurs de B
+  assert.deepEqual([...t.s.combat.sides[0].kicks, ...theirs].map(k => stripGain(t, 1, k)), [2, 0, 0, 1]); // Blocage : +X, X = 2 Kicks de B
 }
 
 // R64: Plaines, ability 3 with an empty Groupe is an « impossible » option a player may still choose: no effect, no crash
