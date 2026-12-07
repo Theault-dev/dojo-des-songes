@@ -80,6 +80,22 @@
   .card-name { font-size: 7.5px; line-height: 1.1; -webkit-line-clamp: 3; }
   .markers span { font-size: 8px; padding: 1px 2px; }
   .combo-big { font-size: 13px; padding: 2px 4px; }
+  /* Effets en cours : encadrés courts sur les cartes (deux au plus, puis « +n ») ; l'appui long donne le détail */
+  .fx { font-size: 0 !important; padding: 1px 3px; }
+  .fx::after { content: attr(data-s); font-size: 8px; }
+  .card .card-foot { display: grid; padding: 2px 1px 1px; background: none; }
+  .card .card-state { display: flex; gap: 1px; }
+  .card-state .fx { padding: 0 2px; }
+  .card-state .fx::after { font-size: 6.5px; }
+  .card-state .fx-n, .card-state .fx:nth-child(n+3) { display: none; }
+  .card-state .fx-more { display: inline; font: 700 6.5px/1.1 var(--f-mono); color: var(--fg); }
+  .card .card-hint { display: none; }
+  .hand .card .card-hint, .prompt .row.opts .card .card-hint { display: block; }
+  .counts .fx { flex: none; order: -1; }
+  .counts .fx::after { font-size: 8px; }
+  .power .fx-tags { justify-content: center; }
+  .zoom .fx, .bc-fx .fx { font-size: 10px !important; }
+  .zoom .fx::after, .bc-fx .fx::after { content: none; }
   .card.art .badge.mod { top: 2px; right: 2px; }
   .new-dot { width: 7px; height: 7px; }
 

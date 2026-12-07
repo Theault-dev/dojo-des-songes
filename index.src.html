@@ -169,7 +169,17 @@ button { font: inherit; color: inherit; }
 .card-kw { display: flex; flex-wrap: wrap; gap: 3px; }
 .card-kw span { font-size: 9px; line-height: 1; padding: 2px 4px; border-radius: 4px; background: color-mix(in srgb, var(--fam) 18%, transparent); color: var(--fg); }
 .card-state { display: flex; flex-wrap: wrap; gap: 3px; }
-.card-state span { font: 700 8.5px/1 var(--f-mono); text-transform: uppercase; letter-spacing: .04em; padding: 2px 4px; border-radius: 3px; background: var(--ink); color: var(--dawn); }
+/* Effets en cours : rouge = bride, bleu = protège, orange = rappel, sombre = neutre (Combattant…) */
+.fx { font: 700 9px/1.1 var(--f-mono); padding: 2px 4px; border-radius: 3px; border: 1px solid rgb(0 0 0 / .35); color: #000; white-space: nowrap; }
+.fx-bad { background: #ffb3b3; } .fx-good { background: #a9d4ff; } .fx-info { background: var(--dawn); }
+.fx-n { background: var(--ink); color: var(--dawn); border-color: transparent; text-transform: uppercase; letter-spacing: .04em; font-size: 8.5px; }
+.card-state .fx { font-size: 8.5px; white-space: normal; }
+.fx-more { display: none; }
+.fx-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
+.counts .fx { align-self: center; font-size: 10px; padding: 3px 6px; }
+.bc-fx { display: grid; gap: 5px; }
+.bc-fx p { margin: 0; font-size: 12px; line-height: 1.35; }
+.bc-fx .fx { margin-right: 6px; font-size: 10px; }
 .card.down { background: repeating-linear-gradient(135deg, var(--panel) 0 6px, var(--panel-2) 6px 12px); opacity: .7; }
 .down-label { font: 700 9px/1 var(--f-mono); color: var(--muted); text-transform: uppercase; margin-top: auto; }
 .card.choosable { cursor: pointer; border-color: var(--dawn); box-shadow: 0 0 0 1px var(--dawn), 0 0 16px color-mix(in srgb, var(--dawn) 35%, transparent); }

@@ -14,6 +14,7 @@ import { starfield, Particles, Sound } from './fx.js';
 const HUMAN = 0, BOT = 1;
 const $ = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const signed = v => (v < 0 ? `−${-v}` : `+${v}`);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const SPEEDS = { lent: 900, normal: 450, rapide: 120 };
@@ -918,7 +919,7 @@ class UI {
     return `
       <div class="side-head">
         <h2>${pid === HUMAN ? 'Votre camp' : 'Camp du bot'} <small>${esc(p.deck.name)}</small></h2>
-        <div class="counts">${counts}${tags}<span class="count ctrl ${ctrl > octrl ? 'lead' : ''}" title="Contrôle : somme des Auras visibles dans l'Arène"><b>${ctrl}</b>Contrôle${ctrl > octrl ? ' · mène' : ''}</span></div>
+        <div class="counts">${this.fxHTML(this.playerTags(pid))}${counts}${tags}<span class="count ctrl ${ctrl > octrl ? 'lead' : ''}" title="Contrôle : somme des Auras visibles dans l'Arène"><b>${ctrl}</b>Contrôle${ctrl > octrl ? ' · mène' : ''}</span></div>
       </div>
       <div class="side-body">
         <div class="zone arena"><h3>Arène</h3><div class="row">${p.arena.map(c => this.cardHTML(c)).join('') || '<p class="empty">Aucun Perso</p>'}</div></div>
@@ -959,7 +960,7 @@ class UI {
             <span class="pow-label">Puissance</span>
             <span class="pips" title="${left} Kick(s) restant(s) sur ${sd.max}">${pips}</span>
             ${comboChips}
-            ${sd.puissanceMod ? `<span class="mod">${sd.puissanceMod} Puissance</span>` : ''}
+            ${(t => (t.length ? `<div class="fx-tags">${this.fxHTML(t)}</div>` : ''))(this.sideTags(pid))}
           </div>
         </div>`;
     };
@@ -1000,7 +1001,7 @@ class UI {
     const head = `
       <div class="mat-head">
         <h2>${pid === HUMAN ? 'Votre tapis' : 'Tapis du bot'} <small>${esc(p.deck.name)}</small></h2>
-        <div class="counts">${tags}<span class="count ctrl ${ctrl > octrl ? 'lead' : ''}"><b>${ctrl}</b>Contrôle${ctrl > octrl ? ' · mène' : ''}</span>
+        <div class="counts">${this.fxHTML(this.playerTags(pid))}${tags}<span class="count ctrl ${ctrl > octrl ? 'lead' : ''}"><b>${ctrl}</b>Contrôle${ctrl > octrl ? ' · mène' : ''}</span>
         ${pid === BOT ? `<span class="count"><b>${p.hand.length}</b>Main</span>` : ''}</div>
       </div>`;
     const botHand = pid === BOT ? `<div class="mat-hand">${this.prefs.reveal ? p.hand.map(x => this.cardHTML(x, { small: true })).join('') : p.hand.map(() => '<div class="card back small" aria-hidden="true"></div>').join('')}</div>` : '';
@@ -1034,7 +1035,7 @@ class UI {
       const comboChip = combo ? `<span class="combo ${sd.comboActive ? 'on' : sd.comboBlocked ? 'blocked' : ''}">Combo ${combo.ranks.map((r, i) => `<i class="${lit[i] ? 'lit' : ''}">${r}</i>`).join('')} +${sd.comboActive ? g.comboBonus(pid) : combo.bonus}</span>` : '<span class="combo none">Pas de Combo</span>';
       return `<div class="strip-side ${pid === HUMAN ? 'me' : 'bot'} ${c.winners?.includes(pid) ? 'winner' : ''}">
         <span class="who">${pid === HUMAN ? 'Vous' : 'Bot'}</span><span class="pow" data-fx="pow-${pid}">${pw(pid)}</span>
-        <span class="pips">${pips}</span>${comboChip}${sd.puissanceMod ? `<span class="mod">${sd.puissanceMod}</span>` : ''}</div>`;
+        <span class="pips">${pips}</span>${comboChip}${this.fxHTML(this.sideTags(pid))}</div>`;
     };
     return `<div class="strip live">
       ${side(BOT)}
@@ -1165,6 +1166,89 @@ class UI {
   }
 
   /** Raison pour laquelle la capacité d'un Kick posé ne s'applique pas (ou null). */
+  // ── Effets en cours ───────────────────────────────────────
+  // Chaque effet : t = encadré, s = version courte (téléphone), k = bad (bride) | good (protège) | info (rappel) | n (neutre),
+  // tip = texte complet avec la durée (survol, inspecteur, appui long). « adverse » se lit du point de vue du propriétaire.
+
+  /** Effets en cours sur une carte. */
+  cardTags(c, { warn = false } = {}) {
+    const g = this.game, d = CARDS[c.id], out = [], tmp = c.tmp ?? {};
+    const add = (k, t, s, tip) => out.push({ k, t, s: s ?? t, tip: tip ?? t });
+    const combat = g.s.combat, sd = combat?.sides[c.owner];
+    const geriko3 = sd && g.fighter(c.owner)?.id === 'GERIKO3' && (g.isFighter(c) || c.zone === 'kicks');
+    if (d.type === 'P') {
+      if (c.tmp && g.fanboyLocked(c)) add('bad', 'Fan Boy adverse', 'Fan Boy', "Fan Boy adverse (La corde autour du cou) : son propriétaire ne peut pas activer de capacité qui renvoie, exile, échange ou retourne ce Perso, tant que Fan Boy reste visible, jusqu'au prochain Crépuscule adverse.");
+      if (tmp.protected != null) {
+        if (tmp.protected === c.owner) add('good', 'Tempo', 'Tempo', "Tempo Temperus : ne peut pas être renvoyé, exilé ni échangé par une capacité ou un dégât adverse, cette nuit.");
+        else add('bad', 'Tempo adverse', 'Tempo', "Tempo Temperus adverse : son propriétaire ne peut pas le renvoyer, l'exiler ni l'échanger par ses capacités, cette nuit.");
+      }
+      if (tmp.inciblable) add('good', 'Inciblable · Sonic', 'Inciblable', "Même pas mal : l'adversaire ne peut ni le cibler ni le choisir comme combattant, tant qu'il reste dans l'Arène.");
+      if (tmp.nightInciblable) add('good', 'Inciblable · Alana', 'Inciblable', "Boîte invisible (Alana) : l'adversaire ne peut pas le cibler, cette nuit.");
+      if (geriko3) add('good', 'Inciblable · Gériko', 'Inciblable', "Dragon en chasse (Gériko) : le combattant et ses Kicks sont inciblables pendant ce combat.");
+      if (tmp.lockFaceDown) add('bad', 'Bloqué face cachée', 'Bloqué', "Ne se relève pas au prochain Crépuscule de son propriétaire (Big Amnésia de Naora, ou dégât d'Arka).");
+      if (tmp.cannotFight) add('bad', 'Ne combat pas · City Volt', 'Ne combat pas', "Ingénierie de City Volt : ce Perso ne peut pas combattre, cette nuit.");
+      if (tmp.ownLocked) add('bad', 'Ne combat pas · Austin', 'Ne combat pas', "Mojo (Austin) : ce Perso ne combat pas, cette nuit.");
+      if (tmp.notInControl) add('bad', 'Hors Contrôle', 'Hors Ctrl', "Son Aura ne compte pas dans le Contrôle, cette nuit (Epony, Toro ou Austin).");
+      if (tmp.larbin) add('bad', 'Larbin · Magoss', 'Larbin', "Griffes empoisonnées (Magoss) : à l'Aurore, l'adversaire choisit — Accepter, les Larbins reçoivent −1 d'Aura ; Refuser, un Larbin retourne dans la Réserve.");
+      if (tmp.auraZero) add('bad', 'Aura 0 · Attila', 'Aura 0', "Aura terrifiante (Attila) : Aura de 0, cette nuit.");
+      if (tmp.flipEndBaston && !c.faceDown) add('info', 'Retourné en fin de Baston', 'Se retourne', "Sa capacité a été activée : il se retourne face cachée à la fin de la Baston.");
+      if (tmp.returnEndPhase) add('info', 'Retour en Réserve', 'Réserve', "L'aîné Midas (Young Infinity) : il retourne dans la Réserve à la fin de la phase.");
+      if (tmp.elvisDue) add('info', 'Elvis : 3 or ou exil', 'Elvis', "Le garde perché : à la fin de la Baston, exilez Elvis ou dépensez 3 pièces d'or pour le retourner face cachée.");
+      if (combat && g.isFighter(c)) add('n', 'Combattant');
+    } else if (d.type === 'K' && c.zone === 'kicks' && combat) {
+      if (c.countered) add('bad', 'Contré', 'Contré', "Capacité contrée par l'adversaire.");
+      else if (c.silenced) add('bad', 'Sans capacité', 'Sans cap.', "Ce Kick n'active pas sa capacité (Réflexe instinctif, Négociation féroce ou Savane).");
+      else if (d.text && !g.kickCondMet(c)) add('bad', 'Inactif', 'Inactif', `Le combattant n'a pas le mot-clé requis (${d.kw.map(k => k.toLowerCase()).join(' / ')}).`);
+      if (c.cap != null) add('bad', 'Max 3 · Dague', 'Max 3', "Dague de givre : sa Force globale est limitée à 3.");
+      if (c.shielded) add('good', 'Inciblable · Milan', 'Inciblable', "Le garde royal (Milan) : les Kicks « Félin » posés sont inciblables.");
+      if (sd?.gerikoFirstTwo && sd.kicks.indexOf(c) < 2) add('good', 'Inciblable · Gériko', 'Inciblable', "Dragon loyal (Gériko) : les deux premiers Kicks posés sont inciblables pendant ce combat.");
+      else if (geriko3) add('good', 'Inciblable · Gériko', 'Inciblable', "Dragon en chasse (Gériko) : le combattant et ses Kicks sont inciblables pendant ce combat.");
+      if (c.id === 'SAUVE' && c.armed && g.kickActive(c)) add('info', 'Prêt à contrer', 'Prêt', "Sauvé de justesse : si l'adversaire inflige un dégât, le combattant se retourne face cachée pour le contrer.");
+    } else if (d.type === 'S' && c.byEffectNight != null && c.byEffectNight === g.s.night) {
+      add('info', 'Inactif cette nuit', 'Inactif', "Posé par un effet : sa capacité ne peut pas s'activer cette nuit.");
+    }
+    if (warn) add('n', `Requiert ${d.kw.filter(k => k !== 'BASE').map(k => k.toLowerCase()).join('/')}`);
+    // Les effets d'abord, le neutre ensuite (sur téléphone, seuls les deux premiers effets restent affichés)
+    return [...out.filter(x => x.k !== 'n'), ...out.filter(x => x.k === 'n')];
+  }
+
+  /** Effets en cours sur un camp pendant le combat. */
+  sideTags(pid) {
+    const g = this.game, c = g.s.combat, sd = c?.sides[pid], out = [];
+    if (!sd) return out;
+    const add = (k, t, s, tip) => out.push({ k, t, s: s ?? t, tip: tip ?? t });
+    if (sd.comboBlocked) add('bad', 'Combo bloqué · Nathalie', 'Combo bloqué', "Nathalie : le Combo du combattant ne peut pas s'activer pendant ce combat.");
+    if (sd.comboZero) add('bad', 'Combo à 0 · Flam', 'Combo 0', "Zero Sound (Flam) : le bonus Combo tombe à zéro.");
+    if (sd.comboOverride != null) add('good', `Combo +${sd.comboOverride} · Toro`, `Combo +${sd.comboOverride}`, `Humilier les Seigneurs (Toro) : contre un Seigneur, Kaiser ou Duc, le bonus Combo passe à +${sd.comboOverride}.`);
+    if (sd.puissanceMod) add(sd.puissanceMod < 0 ? 'bad' : 'good', `Puissance ${signed(sd.puissanceMod)} · Zéro`, `Puiss. ${signed(sd.puissanceMod)}`, `Nova Bang / Aurora Extermination (Zéro) : ${signed(sd.puissanceMod)} de Puissance pour ce combat.`);
+    if (c.restrict?.[pid]) add('bad', 'Seul le combattant agit · Big Nova', 'Big Nova', "Big Nova Bang : les capacités des Persos non combattants ne peuvent plus s'activer pendant ce combat.");
+    if (sd.nextBase != null) add(sd.nextBase >= 4 ? 'good' : 'bad', `Prochain Kick : Force ${sd.nextBase}`, `Kick F${sd.nextBase}`, sd.nextBase >= 4 ? 'Patate cataclysmique : le prochain Kick posé a une Force de base de 4.' : 'Crocs saillants : le prochain Kick posé a une Force de base de 0.');
+    if (sd.silenceAll) add('bad', 'Kicks sans capacité · Savane', 'Sans cap.', "Fais dodo ! (Savane) : les prochains Kicks posés n'activent plus leur capacité.");
+    else if (sd.silenceNext > 0) add('bad', `Prochain Kick sans capacité${sd.silenceNext > 1 ? ` ×${sd.silenceNext}` : ''}`, 'Sans cap.', "Réflexe instinctif / Négociation féroce : le prochain Kick posé n'active pas sa capacité.");
+    if (sd.noDraw) add('bad', 'Pas de pioche · Pics', 'Pioche ✗', "Projection de pics : ce joueur ne peut plus piocher jusqu'à la fin du combat.");
+    if (sd.noDiscardByOpp) add('good', 'Défausse adverse impossible · Pics', 'Défausse ✗', "Projection de pics : l'adversaire ne peut plus faire défausser ce joueur jusqu'à la fin du combat.");
+    if (sd.roiFury) add('good', 'Dégât en plus · Roi Fury', 'Roi Fury', "Courage ou inconscience ? (Roi Fury) : si un dégât est infligé à la fin du combat, l'adversaire inflige le même dégât à un de ses Persos non combattants.");
+    if (sd.akim) add('good', 'Pluie de météorites · Akim', 'Akim', "Akim : à la fin du combat, un dé — le combattant adverse reçoit −X d'Aura cette nuit.");
+    if (sd.hidden) add('info', 'Carte cachée · Dolche', 'Dolche', "Aura du corbeau (Dolche) : une carte posée face cachée, révélable pendant ce combat ; non révélée, elle revient en Main.");
+    return out;
+  }
+
+  /** Effets en cours sur un joueur, jusqu'à la fin de la nuit ou au Crépuscule suivant. */
+  playerTags(pid) {
+    const g = this.game, p = g.p(pid), o = g.p(1 - pid), out = [];
+    const add = (k, t, s, tip) => out.push({ k, t, s: s ?? t, tip: tip ?? t });
+    if (p.controlMod) add(p.controlMod < 0 ? 'bad' : 'good', `Contrôle ${signed(p.controlMod)}`, null, `Mandale titanesque / Over Punch (Céleste) : ${signed(p.controlMod)} de Contrôle, cette nuit.`);
+    if (p.lionCurse) add('bad', 'Aqua Bomb · Lion', 'Aqua Bomb', "Aqua Bomb (Lion) : cette nuit, quand ce joueur lance un combat, il renvoie sous le Groupe un de ses Persos face cachée.");
+    if (p.oneMandatory) add('bad', '1 action obligatoire · Actarus', '1 action', "Fulguro Flash (Actarus) : à son prochain Crépuscule, ce joueur ne fait qu'une seule action obligatoire.");
+    if (o.oppMustRefuse) add('bad', 'Doit refuser · Négociation', 'Doit refuser', "Négociation féroce : ce joueur devra Refuser à la prochaine carte « Félin » adverse de la nuit.");
+    if (p.magossVictim) add('bad', 'Aurore de Magoss', 'Magoss', "Griffes empoisonnées (Magoss) : à l'Aurore, l'adversaire choisit — Accepter, les Larbins reçoivent −1 d'Aura ; Refuser, un Larbin retourne dans la Réserve.");
+    return out;
+  }
+
+  fxHTML(tags) {
+    return tags.map(x => `<span class="fx fx-${x.k}" data-s="${esc(x.s)}" title="${esc(x.tip)}">${esc(x.t)}</span>`).join('');
+  }
+
   kickOff(c) {
     const g = this.game, d = CARDS[c.id];
     if (c.zone !== 'kicks' || d.type !== 'K' || !d.text) return null;
@@ -1200,18 +1284,10 @@ class UI {
     // Mots-clés gagnés en jeu (Team, Larbin, capacités…) : d'une autre couleur, et toujours affichés
     const added = d.type === 'P' && c.owner != null ? g.keywords(c).filter(k => !d.kw.includes(k)) : [];
     const kws = [...added, ...d.kw.filter(k => k !== 'BASE')].slice(0, Math.max(3, added.length));
-    const states = [];
-    if (c.tmp?.inciblable) states.push('Inciblable');
-    if (c.shielded) states.push('Inciblable');
-    if (c.tmp?.protected != null) states.push(c.tmp.protected === c.owner ? 'Protégé' : 'Tempo adverse');
-    if (c.tmp?.lockFaceDown) states.push('Bloqué');
-    if (c.countered) states.push('Contré');
-    if (c.cap != null) states.push('Max 3');
+    const tags = this.cardTags(c, { warn });
     const off = this.kickOff(c);
-    if (off && !c.countered) states.push(off);
     if (off) cls.push('off');
-    if (warn) states.push(`Requiert ${d.kw.filter(k => k !== 'BASE').map(k => k.toLowerCase()).join('/')}`);
-    if (g.s.combat && g.isFighter(c)) states.push('Combattant');
+    const moreFx = tags.filter(x => x.k !== 'n').length - 2;
     // Marqueurs posés sur la carte, puis, pour un Kick en combat, les marqueurs continus (Première Flamme, Terrence…)
     const liveKick = d.type === 'K' && c.zone === 'kicks' && g.s.combat;
     const markers = [...(c.markers ?? []), ...(liveKick ? g.contMarkers(c) : [])].filter(m => m.v)
@@ -1229,7 +1305,7 @@ class UI {
         ${!small ? `<div class="card-kw">${kws.map(k => `<span class="${added.includes(k) ? 'kw-add' : ''}" title="${esc((added.includes(k) ? 'Mot-clé gagné en jeu. ' : '') + (KW_HELP[k] ?? ''))}">${esc(k.toLowerCase())}</span>`).join('')}</div>` : ''}
         ${added.length && (small || cls.includes('art')) ? `<div class="kw-add-strip">${added.map(k => `<span class="kw-add">${esc(k.toLowerCase())}</span>`).join('')}</div>` : ''}
         ${markers || comboBig ? `<div class="card-center">${comboBig}${markers ? `<div class="markers">${markers}</div>` : ''}</div>` : ''}
-        ${states.length || hint ? `<div class="card-foot">${states.length ? `<div class="card-state">${states.map(s => `<span>${esc(s)}</span>`).join('')}</div>` : ''}${hint ? `<div class="card-hint">${esc(hint)}</div>` : ''}</div>` : ''}
+        ${tags.length || hint ? `<div class="card-foot">${tags.length ? `<div class="card-state">${this.fxHTML(tags)}${moreFx > 0 ? `<span class="fx-more">+${moreFx}</span>` : ''}</div>` : ''}${hint ? `<div class="card-hint">${esc(hint)}</div>` : ''}</div>` : ''}
         ${fresh ? '<span class="new-dot" title="Piochée cette nuit"></span>' : ''}
         ${copies != null ? `<span class="copies-n" title="Exemplaires restants">×${copies}</span>` : ''}
         ${c.faceDown ? '<div class="down-label">Face cachée</div>' : ''}
@@ -1262,6 +1338,7 @@ class UI {
           </div>
         </div>
         <div class="bc-text ${this.kickOff(c) ? 'off' : ''}">${this.kickOff(c) ? `<p class="bc-off">${{ Contré: 'Capacité contrée', Neutralisé: 'Capacité neutralisée par une capacité adverse', Inactif: `Inactif : le combattant n'a pas le mot-clé requis (${d.kw.map(k => k.toLowerCase()).join(' / ')})` }[this.kickOff(c)]}</p>` : ''}<p class="bc-cond">${d.abType === 'DÉGÂT' ? 'Dégât' : 'Capacité'} · ${esc(d.cond)}</p><p>${esc(d.text)}</p></div>
+        ${(t => (t.length ? `<div class="bc-fx">${t.map(x => `<p>${this.fxHTML([x])}<span>${esc(x.tip)}</span></p>`).join('')}</div>` : ''))(this.cardTags(c).filter(x => x.k !== 'n'))}
         <footer>${c.owner === HUMAN ? 'À vous' : 'Au bot'} · ${zoneLabel ?? ''}${c.faceDown ? ' · face cachée' : ''}${markers.length ? `<br>Marqueurs : ${markers.join(', ')}` : ''}</footer>
       </article>`;
   }
