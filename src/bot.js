@@ -946,6 +946,8 @@ export class Bot {
         case 'kickTurn': if (won && o.id.startsWith('kick:')) return this.idleKick(g, pid, o.card, kicks);
           return o.card?.id === 'SABBA' && !g.ownKicks(pid).length && g.side(pid).max - g.side(pid).turns >= 2
           && g.p(pid).hand.some(c => g.def(c).type === 'K') && !g.hasKw(g.fighter(1 - pid), 'GLACE');
+        // Before the Dénouement no Kick can be posed any more: with none posted, her +1 has no target (only an extra Kick of Isaak could give one)
+        case 'window:combat': return o.card?.id === 'SABBA' && !g.ownKicks(pid).length && !req.options.some(x => x.card?.id === 'ISAAK1');
         // A Perso that leaves at once, or sends a better one away (R40)
         case 'teleport': return !!o.card && !req.title.startsWith('Échanger') && g.visibleArena(pid).some(x => x !== o.card && sharesName(g.def(x), g.def(o.card)))
           && this.teleportGain(g, pid, req, o.card) <= 0;

@@ -456,6 +456,18 @@ TESTS['B4 P1 #132: Sabba is not searched before the first Kick, except against Â
     sd.turns = 0;
   },
 });
+TESTS['B4: Sabba is not searched before the DÃ©nouement without a posted Kick (report 657434491 #128)'] = async () => {
+  const sabbaIn = async s => {
+    const [sabba] = s.add(0, 'arena', 'SABBA'), isaak = s.isaak;
+    const opt = { id: 'act:0', label: 'Sabba', card: sabba, action: true };
+    const req = extra => ({ kind: 'window:combat', title: '', min: 1, max: 1, options: [opt, ...extra, { id: 'pass', label: 'Continuer' }] });
+    return { none: (await kept(s.g, 0, req([]))).includes(opt), isaak: (await kept(s.g, 0, req([{ id: 'act:1', label: 'Isaak', card: isaak, action: true }]))).includes(opt) };
+  };
+  const empty = await sabbaIn(fight({ me: 'FANBOY', theirs: ['BOULE_FEU'] }));
+  assert.ok(!empty.none, 'no Kick posted: the +1 has no target');
+  assert.ok(empty.isaak, 'Isaak may still add a Kick');
+  assert.ok((await sabbaIn(fight({ me: 'FANBOY', mine: ['PUNCH'], theirs: ['BOULE_FEU'] }))).none, 'a posted Kick may take the +1');
+};
 TESTS['B4 P1 #124: an entry that sends a better Perso away is not searched'] = () => replay('P1', {
   async 124(g, pid, req) {
     const opts = await kept(g, pid, req);
