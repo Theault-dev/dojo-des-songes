@@ -107,6 +107,7 @@ done.push('origine étrangère, absence de session, session inconnue : refusés'
 {
   const me = await (await fetch(`${BASE}/auth/me`, { headers: { Cookie: ALICE } })).json();
   assert.equal(me.user.name, 'Alice');
+  assert.equal(me.user.avatarUrl, null); // no avatar: the UI shows the initial
   assert.equal((await fetch(`${BASE}/auth/me`)).status, 401);
   // POST sans origine du site : refusé (CSRF)
   assert.equal((await fetch(`${BASE}/auth/logout`, { method: 'POST', headers: { Cookie: ALICE } })).status, 403);
@@ -308,6 +309,7 @@ await srv.close();
 {
   const DID = '80351110224678912';
   let tokenCalls = 0;
+  const challenges = new Set(); // PKCE: challenges seen in the links to Discord
   const fake = http.createServer((req, res) => {
     let body = '';
     req.on('data', d => (body += d));
@@ -315,7 +317,8 @@ await srv.close();
       if (req.url === '/api/oauth2/token' && req.method === 'POST') {
         tokenCalls++;
         const p = new URLSearchParams(body);
-        const ok = p.get('code') === 'bon-code' && p.get('client_secret') === 'secret' && p.get('grant_type') === 'authorization_code';
+        const pkce = challenges.has(createHash('sha256').update(p.get('code_verifier') ?? '').digest('base64url'));
+        const ok = pkce && p.get('code') === 'bon-code' && p.get('client_secret') === 'secret' && p.get('grant_type') === 'authorization_code';
         res.writeHead(ok ? 200 : 400, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify(ok ? { access_token: 'acces', token_type: 'Bearer' } : { error: 'invalid_grant' }));
       }
@@ -339,6 +342,7 @@ await srv.close();
     const r = await fetch(`${P}/auth/discord`, { redirect: 'manual' });
     assert.equal(r.status, 302);
     const loc = new URL(r.headers.get('location'));
+    challenges.add(loc.searchParams.get('code_challenge'));
     return { loc, state: loc.searchParams.get('state'), cookie: `dojo_oauth=${cookieOf(r, 'dojo_oauth')}` };
   };
   const cb = (q, cookie) => fetch(`${P}/auth/discord/callback?${new URLSearchParams(q)}`, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
@@ -348,6 +352,10 @@ await srv.close();
   assert.equal(s1.loc.searchParams.get('scope'), 'identify');
   assert.equal(s1.loc.searchParams.get('redirect_uri'), `${P}/auth/discord/callback`);
   assert.equal(s1.cookie, `dojo_oauth=${s1.state}`);
+  // PKCE S256: 43-char challenge; the verifier never leaves the server
+  assert.equal(s1.loc.searchParams.get('code_challenge_method'), 'S256');
+  assert.match(s1.loc.searchParams.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(s1.loc.searchParams.has('code_verifier'), false);
   // Lien de retour sans le cookie d'état (volé et ouvert ailleurs) : refusé, et l'état est consommé
   assert.equal((await cb({ code: 'bon-code', state: s1.state })).status, 400);
   assert.equal((await cb({ code: 'bon-code', state: s1.state }, s1.cookie)).status, 400);
@@ -358,6 +366,11 @@ await srv.close();
   const s3 = await start();
   assert.equal((await cb({ code: 'mauvais-code', state: s3.state }, s3.cookie)).status, 502);
   assert.equal(tokenCalls, 1);
+  // Right code but a PKCE verifier that does not match the challenge: Discord refuses
+  const s3b = await start();
+  challenges.delete(s3b.loc.searchParams.get('code_challenge'));
+  assert.equal((await cb({ code: 'bon-code', state: s3b.state }, s3b.cookie)).status, 502);
+  assert.equal(tokenCalls, 2);
   // Bon parcours
   const s4 = await start();
   const ok = await cb({ code: 'bon-code', state: s4.state }, s4.cookie);
@@ -368,6 +381,7 @@ await srv.close();
   assert.equal(me.discordCreated, discordCreated(DID));
   assert.equal(new Date(me.discordCreated).getUTCFullYear(), 2015);
   assert.equal(me.dev, false);
+  assert.equal(me.avatarUrl, `https://cdn.discordapp.com/avatars/${DID}/a_1234abcd.png?size=64`);
   // Même état rejoué : refusé
   assert.equal((await cb({ code: 'bon-code', state: s4.state }, s4.cookie)).status, 400);
   // La session Discord ouvre le WebSocket
@@ -384,7 +398,7 @@ await srv.close();
   await assert.rejects(startServer({ port: 0, dev: true, publicUrl: 'https://dreamland.harruis.fr', dbPath: ':memory:', log: null }), /DEV=1/);
   await prod.close();
   fake.close();
-  done.push('Discord simulé : état lié au navigateur et à usage unique, code refusé, compte créé sans doublon, âge du compte, WebSocket');
+  done.push('Discord simulé : état lié au navigateur et à usage unique, PKCE S256, code refusé, avatar, compte créé sans doublon, âge du compte, WebSocket');
   done.push('production : ni connexion factice ni client de test ; DEV refusé hors local');
 }
 

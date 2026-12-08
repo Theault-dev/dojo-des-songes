@@ -8,6 +8,8 @@
 //   POST /auth/logout-all         → ferme toutes les sessions du compte
 //   GET  /auth/dev?name=…         → connexion factice (DEV uniquement, jamais en production)
 //
+// OAuth: single-use `state` bound to the browser by a cookie, plus PKCE (S256); the Discord
+// access token is only used to read /users/@me, then dropped.
 // Cookie de session : jeton aléatoire de 256 bits, HttpOnly, SameSite=Lax,
 // Secure + préfixe __Host- en HTTPS. Seul son SHA-256 est en base.
 // ─────────────────────────────────────────────────────────────
@@ -42,11 +44,13 @@ export function createAuth({ db, publicUrl, discord = {}, devLogin = false, now 
   const redirectUri = new URL('/auth/discord/callback', publicUrl).href;
   const api = discord.api ?? 'https://discord.com/api/v10';
   const authorizeUrl = discord.authorize ?? 'https://discord.com/oauth2/authorize';
-  const states = new Map(); // état OAuth → expiration (RAM : rien sur la SD)
+  const states = new Map(); // OAuth state → { exp, verifier } (RAM only: nothing written to the SD card)
 
   const cookie = (name, value, maxAge) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 
-  const publicUser = u => ({ id: u.id, name: u.name, avatar: u.avatar, discordCreated: u.discord_created, dev: u.discord_id.startsWith('dev:') });
+  // Discord avatar (static image, even for animated ones); null: the UI shows the initial instead
+  const avatarUrl = u => (u.avatar && /^\d{1,20}$/.test(u.discord_id) ? `https://cdn.discordapp.com/avatars/${u.discord_id}/${u.avatar}.png?size=64` : null);
+  const publicUser = u => ({ id: u.id, name: u.name, avatar: u.avatar, avatarUrl: avatarUrl(u), discordCreated: u.discord_created, dev: u.discord_id.startsWith('dev:') });
 
   /** Compte connecté pour une requête HTTP ou une demande de WebSocket (null sinon). */
   function userFrom(req) {
@@ -97,11 +101,15 @@ export function createAuth({ db, publicUrl, discord = {}, devLogin = false, now 
     if (path === '/auth/discord') {
       if (!discord.clientId || !discord.clientSecret) { fail(res, 503, 'Connexion Discord non configurée'); return true; }
       const state = token(16);
-      for (const [k, exp] of states) if (exp <= now()) states.delete(k);
+      for (const [k, st] of states) if (st.exp <= now()) states.delete(k);
       if (states.size > 10_000) { fail(res, 503, 'Réessayez dans un instant'); return true; }
-      states.set(state, now() + STATE_TTL);
+      const verifier = token(32);
+      states.set(state, { exp: now() + STATE_TTL, verifier });
       const u = new URL(authorizeUrl);
-      u.search = new URLSearchParams({ client_id: discord.clientId, response_type: 'code', scope: 'identify', redirect_uri: redirectUri, state, prompt: 'none' });
+      u.search = new URLSearchParams({
+        client_id: discord.clientId, response_type: 'code', scope: 'identify', redirect_uri: redirectUri, state, prompt: 'none',
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+      });
       // L'état est aussi lié au navigateur par un cookie : un lien de retour volé ne connecte pas quelqu'un d'autre
       res.writeHead(302, { Location: u.href, 'Set-Cookie': cookie(STATE_COOKIE, state, STATE_TTL / 1000), 'Cache-Control': 'no-store' });
       res.end();
@@ -110,14 +118,14 @@ export function createAuth({ db, publicUrl, discord = {}, devLogin = false, now 
 
     if (path === '/auth/discord/callback') {
       const state = query.get('state'), code = query.get('code');
-      const exp = states.get(state);
+      const st = states.get(state);
       states.delete(state); // usage unique
-      if (!state || !exp || exp <= now() || !sameStr(parseCookies(req.headers.cookie)[STATE_COOKIE], state)) { fail(res, 400, 'Demande de connexion invalide ou expirée. Recommencez.'); return true; }
+      if (!state || !st || st.exp <= now() || !sameStr(parseCookies(req.headers.cookie)[STATE_COOKIE], state)) { fail(res, 400, 'Demande de connexion invalide ou expirée. Recommencez.'); return true; }
       if (!code || code.length > 200) { fail(res, 400, 'Connexion annulée.'); return true; }
       try {
         const tr = await fetch(`${api}/oauth2/token`, {
           method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: discord.clientId, client_secret: discord.clientSecret }),
+          body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: discord.clientId, client_secret: discord.clientSecret, code_verifier: st.verifier }),
           signal: AbortSignal.timeout(10_000),
         });
         if (!tr.ok) throw new Error(`token ${tr.status}`);
