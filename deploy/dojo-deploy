@@ -56,6 +56,8 @@ server)
     if [ -n "$PREV" ] && [ -d "$PREV/node_modules" ] && cmp -s "$PREV/package-lock.json" "$REL/package-lock.json"; then
         cp -a "$PREV/node_modules" "$REL/node_modules"
     else
+        # npm cache under /opt/dojo-pvp: the deploy account may have no writable home
+        export npm_config_cache="$BASE/.npm-cache"
         (cd "$REL" && npm ci --omit=dev --no-audit --no-fund --loglevel=error) || fail "npm ci a échoué"
     fi
     chmod -R u=rwX,go=rX "$REL"

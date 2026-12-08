@@ -60,8 +60,9 @@ cat <<'TXT'
 == Reste à faire à la main dans /etc/nginx/sites-enabled/<site dreamland> (bloc « listen 443 ssl ») :
   1. Ajouter, avant « location / { » :
          include snippets/dojo-pvp.conf;
-  2. Dans la ligne Content-Security-Policy, remplacer « connect-src 'self' » par :
-         connect-src 'self' wss://dreamland.harruis.fr
+  2. Dans la ligne Content-Security-Policy (bloc server, pas dans un location), remplacer :
+         connect-src 'self'          par  connect-src 'self' wss://dreamland.harruis.fr
+         img-src 'self' data: blob:  par  img-src 'self' data: blob: https://cdn.discordapp.com
   3. Vérifier puis recharger :
          nginx -t && systemctl reload nginx
 
