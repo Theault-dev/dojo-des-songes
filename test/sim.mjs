@@ -1,5 +1,5 @@
-import { Game } from '../engine.js';
-import { Bot } from '../bot.js';
+import { Game } from '../src/engine.js';
+import { Bot } from '../src/bot.js';
 import { randomDeck, KWS } from './decks.mjs';
 
 const N = +process.argv[2] || 60, S0 = +process.argv[3] || 1;

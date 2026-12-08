@@ -1,6 +1,7 @@
 import { Game } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { validateDeck, sharesName, CARDS, DECK_RULES } from '../src/data.js';
+import { LIEU_ACTIONS, PERSO_ACTIONS, SUPPORT_ACTIONS, actionsFor, stripGain, unactivated } from '../src/effects.js';
 import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 
@@ -13,16 +14,28 @@ assert(validateDeck({ ...base, groupe: Array(5).fill('HUAM') }).errors.some(e =>
 assert(validateDeck({ ...base, groupe: [] }).ok);
 assert(!('minPersos' in DECK_RULES));
 
-// R69/R70 : ordre des mulligans et placement sous la pile
+// Se débarrasser des inutiles : X = vos Kicks posés dont la capacité n'a pas été activée ; un dégât (Punch) n'est pas une capacité
+{
+  const kick = (id, activated = false) => ({ id, activated });
+  const fake = kicks => ({ ownKicks: pid => kicks[pid], def: c => CARDS[c.id], fighter: () => null, hasKw: () => true });
+  const g1 = fake([[kick('PUNCH')], [kick('PUNCH')]]);
+  assert.equal(unactivated(g1, 0), 0);
+  assert.match(SUPPORT_ACTIONS.DEBARRASSER.blocked(g1, 0), /aucun/);
+  const g2 = fake([[kick('PUNCH'), kick('BOULE_FEU'), kick('LIBERER', true)], [kick('PUNCH')]]);
+  assert.equal(unactivated(g2, 0), 1);
+  assert.equal(SUPPORT_ACTIONS.DEBARRASSER.blocked(g2, 0), null);
+}
+
+// R69/R70 : un seul mulligan (3 Persos + 7 cartes du Songe), premier joueur d'abord ; chaque carte retourne sous
+// sa pile dans l'ordre où elle a été désignée parmi celles de cette pile
 const log = [];
 class Scripted extends Bot {
   async ask(g, pid, req) {
     if (req.kind === 'mulligan') {
-      const z = req.ctx.zone;
-      const hand = req.options.map(o => o.card);
-      const pick = [...req.options].reverse().slice(0, 3);          // 3 dernières cartes, dans cet ordre
-      log.push({ pid, z, n: req.options.length, picked: pick.map(o => o.card.uid), pile: z === 'songe' ? null : null });
-      this.last = { z, pick: pick.map(o => o.card) };
+      const P = req.options.filter(o => g.def(o.card).type === 'P'), S = req.options.filter(o => !P.includes(o));
+      const pick = [S.at(-1), P.at(-1), S.at(-2), P[0], S.at(-3)]; // les deux piles mêlées
+      log.push({ pid, z: req.ctx.zone, n: req.options.length, persos: P.length });
+      this.last = pick.map(o => o.card);
       return pick.map(o => o.id);
     }
     return super.ask(g, pid, req);
@@ -30,18 +43,119 @@ class Scripted extends Bot {
 }
 const decks = [randomDeck(11, 'FEU'), randomDeck(12, 'GLACE')];
 const g = new Game({ decks, names: ['A', 'B'], agents: [new Scripted(), new Scripted()], seed: 3, first: 1 });
-// on intercepte après chaque mulligan pour vérifier le fond de la pile
-const orig = g.mulligan.bind(g);
-g.mulligan = async (pid, persos) => {
-  await orig(pid, persos);
-  const a = g.agents[pid].last; if (!a) return;
-  const pile = g.p(pid)[persos ? 'groupe' : 'songe'];
-  // première sélectionnée posée en premier → la dernière est tout en bas (index 0)
-  const n = a.pick.length, bottom = pile.slice(0, n).map(c => c.uid);
-  assert.deepEqual(bottom, [...a.pick].reverse().map(c => c.uid), `ordre sous la pile ${pid} ${persos}`);
-  g.agents[pid].last = null;
+// on intercepte après chaque mulligan pour vérifier le fond des piles et la Main
+const orig = g.jointMulligan.bind(g);
+g.jointMulligan = async pid => {
+  await orig(pid);
+  const a = g.agents[pid].last;
+  for (const persos of [false, true]) {
+    const back = a.filter(c => (g.def(c).type === 'P') === persos), pile = g.p(pid)[persos ? 'groupe' : 'songe'];
+    // première désignée posée en premier → la dernière est tout en bas (index 0)
+    assert.deepEqual(pile.slice(0, back.length).map(c => c.uid), [...back].reverse().map(c => c.uid), `ordre sous la pile ${pid} ${persos}`);
+  }
+  assert.equal(g.p(pid).hand.filter(c => g.def(c).type === 'P').length, 3, 'Persos repiochés');
+  assert.equal(g.p(pid).hand.length, 10, 'Main repiochée');
 };
 await g.run();
-const order = log.map(l => `${l.pid}:${l.z}`);
-assert.deepEqual(order.slice(0, 4), ['1:songe', '1:groupe', '0:songe', '0:groupe'], order.join(' '));
-console.log('rules OK', order.join(' '));
+assert.deepEqual(log.map(l => `${l.pid}:${l.z}:${l.n}:${l.persos}`), ['1:both:10:3', '0:both:10:3']);
+
+// Rules 3.2: on a tie every damage resolves, even if the first one flips or removes the other winner's fighter
+for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Groupe']]) {
+  const kick = { 0: first, 1: 'MANDALE_TITAN' }, dealt = [];
+  const ag = { ask: async (game, pid, req) => {
+    if (req.kind === 'kickTurn') return req.options.find(o => o.card?.id === kick[pid])?.id ?? 'pass';
+    if (req.kind === 'damage') { const o = req.options.find(x => x.dmgId); if (o) dealt.push(o.dmgId); return o?.id ?? 'none'; }
+    return req.options.at(-1).id;
+  } };
+  const t = new Game({ decks, names: ['A', 'B'], agents: [ag, ag], seed: 1, first: 0 });
+  const put = (pid, zone, id) => { const c = { uid: 900 + pid * 10 + t.p(pid)[zone].length, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} }; t.p(pid)[zone].push(c); return c; };
+  t.s.night = 6;
+  for (const pid of [0, 1]) { t.p(pid).hand = []; put(pid, 'hand', kick[pid]); }
+  const [a, b] = [put(0, 'arena', 'SABBA'), put(1, 'arena', 'CELESTE2')];
+  await t.runCombat(0, a, b);
+  assert.deepEqual(dealt, [first, 'MANDALE_TITAN'], `damage after the fighter was ${moved}`);
+  assert.equal(a.zone, 'reserve');
+}
+
+// Puzzle Village, ability 2: « aucun marqueur sur vos Kicks » counts the non-zero continuous markers too (R68)
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const f = [0, 1].map(pid => { const c = { uid: 900 + pid, id: 'MANIAC4', owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {} }; t.p(pid).arena.push(c); return c; });
+  const can = (mine, theirs = [], mark = false) => {
+    const side = (pid, ids, max) => ({ pid, fighter: f[pid].uid, max, turns: ids.length, realPosed: ids.length, effects: [],
+      kicks: ids.map(id => ({ id, owner: pid, zone: 'kicks', markers: [], tmp: {}, base: CARDS[id].force, rang: CARDS[id].rang })) });
+    t.s.combat = { attacker: 0, sides: { 0: side(0, mine, mine.length), 1: side(1, theirs, 3) }, restrict: {}, usedCombat: new Set() };
+    if (mark) t.ownKicks(0)[0].markers.push({ v: 1, src: 0 });
+    return LIEU_ACTIONS.CRANE[1].can(t, 0);
+  };
+  assert(can(['PUNCH', 'MANDALE_TITAN']), 'no marker');
+  assert(!can(['PUNCH', 'MANDALE_TITAN'], [], true), 'posed marker');
+  assert(!can(['LIBERER', 'LIBERER', 'LIBERER']), 'continuous markers');
+  assert(can(['ETALE', 'PUNCH', 'PUNCH', 'PUNCH']), 'a continuous marker at 0 does not count'); // every slot of Maniac's Aura 4 is used
+  assert(can(['PUNCH'], ['LIBERER']), 'the opponent\'s markers do not count');
+}
+
+// Fukmi : retire à la carte ciblée les marqueurs obtenus grâce aux capacités adverses, posés ou continus ([+X] du
+// texte du Kick comme d'autres cartes : Étalé, Maniac 50 %), pour le reste du combat, même si X ou la condition
+// change ; une source apparue ensuite donne son marqueur. Les marqueurs du joueur de Fukmi restent.
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const card = (pid, id, uid) => ({ uid, id, owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {} });
+  const [prev, fukmi, maniac] = [card(0, 'PREVICE', 900), card(0, 'FUKMI', 901), card(1, 'MANIAC4', 902)];
+  t.p(0).arena.push(prev, fukmi); t.p(1).arena.push(maniac);
+  const kick = (pid, id, uid) => ({ uid, id, owner: pid, zone: 'kicks', faceDown: false, markers: [], tmp: {}, base: CARDS[id].force, rang: CARDS[id].rang,
+    activated: true, countered: false, silenced: false, piege: 0, cap: null, shielded: false });
+  const theirs = [kick(1, 'LIBERER', 910), kick(1, 'ETALE', 911), kick(1, 'ETALE', 912)], etale = theirs[2];
+  etale.markers.push({ v: -1, src: 0 }); // posé par le joueur de Fukmi : il reste
+  const side = (pid, f, kicks, effects = []) => ({ pid, fighter: f.uid, max: 4, turns: kicks.length, realPosed: kicks.length, comboActive: false,
+    comboBlocked: false, comboOverride: null, comboExtra: 0, comboZero: false, puissanceMod: 0, effects, extraKw: null, hidden: null, kicks });
+  t.s.combat = { attacker: 0, sides: { 0: side(0, prev, [kick(0, 'BLOCAGE', 920)]), 1: side(1, maniac, theirs, [{ kws: ['BRUTAL'], v: 2, label: 'Maniac 50 %' }]) },
+    restrict: {}, usedCombat: new Set() };
+  t.s.combat.sides[1].comboActive = true; // le Combo de Maniac s'est déjà activé
+  t.agents[0] = { ask: async (g, pid, req) => req.options.find(o => o.card === etale)?.id ?? req.options.at(-1).id };
+  t.agents[1] = { ask: async (g, pid, req) => req.options.at(-1).id };
+  assert.equal(t.kickForce(etale), 2 + 3 + 2 - 1, 'Étalé : +3 de son texte, +2 de Maniac, −1 posé par A');
+  assert.equal(PERSO_ACTIONS.FUKMI.blocked(t, 0), null, 'des marqueurs continus adverses suffisent');
+  await PERSO_ACTIONS.FUKMI.run(t, 0, fukmi);
+  assert.equal(t.kickForce(etale), 2 - 1, 'les marqueurs adverses sont retirés, celui de A reste');
+  assert.equal(t.kickForce(theirs[0]), 2 + 3, 'les autres Kicks gardent les leurs');
+  t.log('B pose un Kick.');
+  assert.equal(t.kickForce(etale), 2 - 1, 'ils ne reviennent pas au recalcul suivant');
+  t.s.combat.sides[1].realPosed = 2;
+  assert.equal(t.kickForce(etale), 2 - 1, 'même si X change, le [+X] a sauté');
+  t.s.combat.sides[1].effects.push({ rang: 'M', v: 1, label: 'Le numéro 2' });
+  assert.equal(t.kickForce(etale), 2 - 1 + 1, 'un marqueur obtenu après Fukmi s\'applique');
+  t.s.combat.sides[1].effects.pop();
+  // Vu de B, l'adverse est A : le −1 posé sur Étalé et le +X continu de Blocage, pas les marqueurs de B
+  assert.deepEqual([...t.s.combat.sides[0].kicks, ...theirs].map(k => stripGain(t, 1, k)), [2, 0, 0, 1]); // Blocage : +X, X = 2 Kicks de B
+}
+
+// « Pendant le Crépuscule de votre choix » (Violetta, Tempo, Austin…) : aussi pendant le Crépuscule adverse ;
+// « Pendant votre Crépuscule » (Jerzey) : seulement pendant le sien. Debordman fait refaire Entrer / Soutenir tout de suite
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const card = (pid, id, uid, zone = 'arena') => ({ uid, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} });
+  t.p(1).arena.push(card(1, 'VIOLETTA', 930), card(1, 'JERZEY1', 931), card(1, 'DEBORDMAN', 932));
+  t.p(0).reserve.push(card(0, 'LOCKI', 933, 'reserve'));
+  const ids = () => actionsFor(t, 1, 'crepuscule').filter(a => a.card).map(a => a.card.id).sort();
+  t.s.active = 1;
+  assert.deepEqual(ids(), ['DEBORDMAN', 'JERZEY1', 'VIOLETTA']);
+  t.s.active = 0;
+  assert.deepEqual(ids(), ['DEBORDMAN', 'VIOLETTA'], 'pendant le Crépuscule de A');
+  t.p(1).reserve.push(card(1, 'LOCKI', 934, 'reserve'));
+  t.s.night = 2;
+  t.agents[1] = { ask: async (g, pid, req) => req.kind === 'enter' ? [934] : req.options.find(o => o.id === 'enter')?.id ?? req.options.at(-1).id };
+  t.agents[0] = { ask: async (g, pid, req) => req.options.at(-1).id };
+  await PERSO_ACTIONS.DEBORDMAN.run(t, 1, t.p(1).arena.find(c => c.id === 'DEBORDMAN'));
+  assert.ok(t.p(1).arena.some(c => c.uid === 934), 'Locki de B entre pendant le Crépuscule de A');
+  assert.ok(!t.p(1).arena.some(c => c.id === 'DEBORDMAN'), 'Debordman est exilé');
+}
+
+// R64: Plaines, ability 3 with an empty Groupe is an « impossible » option a player may still choose: no effect, no crash
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  t.p(0).groupe = [];
+  await LIEU_ACTIONS.PLAINES[2].run(t, 0);
+}
+
+console.log('rules OK', log.map(l => `${l.pid}:${l.z}`).join(' '));

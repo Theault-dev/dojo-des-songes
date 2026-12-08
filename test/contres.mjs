@@ -6,7 +6,7 @@ import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 
 /** Partie dont chaque joueur a ses Persos dans l'Arène ; `answers[pid]` : contre à jouer (id de carte), dans l'ordre. */
-function setup(arenas, answers = [[], []]) {
+function setup(arenas, answers = [[], []], songe = [[], []]) {
   const asked = [];
   class Counter extends Bot {
     async ask(g, pid, req) {
@@ -16,7 +16,7 @@ function setup(arenas, answers = [[], []]) {
       return req.options.find(o => o.card?.id === want)?.id ?? 'no';
     }
   }
-  const decks = arenas.map((a, i) => ({ ...randomDeck(i + 1, 'FEU'), groupe: a }));
+  const decks = arenas.map((a, i) => { const d = randomDeck(i + 1, 'FEU'); return { ...d, groupe: a, songe: [...songe[i], ...d.songe] }; });
   const g = new Game({ decks, names: ['A', 'B'], agents: [new Counter(), new Counter()], seed: 1, first: 0 });
   for (const pid of [0, 1]) for (const c of g.p(pid).groupe.slice()) g.put(c, 'arena');
   g.s.night = 6;
@@ -114,13 +114,33 @@ for (const counter of [false, true]) {
   assert.equal(deb.zone, counter ? 'groupe' : 'exil');
   assert.equal(g.usedTonight(1, 'Vous êtes pas prêts !'), true);
 }
+// Debordman : les Kicks contrent d'abord ; Sauvé de justesse joué, Debordman reste (face cachée) et ne s'exile pas
+for (const sauve of [false, true]) {
+  const { g, asked, card } = setup([['FRERES'], ['DEBORDMAN', 'JERZEY1']], [[], [sauve ? 'SAUVE' : 'non']]);
+  const deb = card(1, 'DEBORDMAN');
+  fight(g, card(0, 'FRERES'), deb);
+  const punch = g.p(0).songe[0], sv = g.p(1).songe[0];
+  Object.assign(punch, { id: 'PUNCH', zone: 'kicks', base: 2, rang: 'B', markers: [] });
+  Object.assign(sv, { id: 'SAUVE', zone: 'kicks', base: 0, rang: '★', markers: [], armed: true });
+  g.side(0).kicks.push(punch);
+  g.side(1).kicks.push(sv);
+  await g.damageStep(0, false);
+  assert.equal(asked[0], '1:SAUVE');
+  assert.equal(deb.zone, sauve ? 'arena' : 'exil');
+  assert.equal(deb.faceDown, sauve);
+  assert.equal(g.usedTonight(1, 'Vous êtes pas prêts !'), !sauve);
+}
 // Huam : sa redirection est contrable ; contrée, la cible reste la même
 for (const counter of [false, true]) {
   const { g, asked, card } = setup([['LOCKI'], ['HUAM', 'JERZEY1']], [[counter ? 'LOCKI' : 'non'], []]);
   const [huam, jerzey] = [card(1, 'HUAM'), card(1, 'JERZEY1')];
   const ask = g.agents[1].ask.bind(g.agents[1]);
   g.agents[1].ask = (g2, pid, req) => (req.kind === 'huam' ? jerzey.uid : ask(g2, pid, req));
+  const events = [];
+  g.onEvent = (type, d) => type === 'redirect' && events.push(d);
   assert.equal(await onTargeted(g, 0, huam, [huam, jerzey]), counter ? huam : jerzey);
+  // L'interface n'annonce la redirection que si elle a lieu
+  assert.deepEqual(events, counter ? [] : [{ pid: 1, from: g.label(huam), to: g.label(jerzey) }]);
   assert.deepEqual(asked, ['0:LOCKI']);
 }
 // Le bot évalue un contre de contre à la valeur de ce qu'il sauve
@@ -131,5 +151,49 @@ for (const counter of [false, true]) {
   const ask = source => bot.counter(g, 0, { options: [{ id: 7, card: card(0, 'LOCKI'), ev: ev(source) }, { id: 'no' }] });
   assert.equal(ask({ id: 'ETALE' }), 7);
   assert.equal(ask({ id: 'JERZEY1' }), 'no');
+}
+// Tempo Temperus (texte officiel) : il cible un Perso de l'Arène, le sien ou un adverse
+{
+  const { g, asked, card } = setup([['FRERES', 'JERZEY1'], ['LOCKI', 'SONIC1']], [[], []], [['TEMPO'], []]);
+  const tempo = g.p(0).songe.find(c => c.id === 'TEMPO'), locki = card(1, 'LOCKI'), sonic = card(1, 'SONIC1');
+  g.put(tempo, 'supports');
+  sonic.tmp.inciblable = true;
+  g.s.active = 0;
+  const act = actionsFor(g, 0, 'crepuscule').find(a => a.card === tempo);
+  // Locki adverse proposé, pas Sonic (inciblable)
+  const ask = g.agents[0].ask.bind(g.agents[0]);
+  let offered;
+  g.agents[0].ask = (g2, pid, req) => (req.kind === 'protect' ? (offered = req.options.filter(o => o.card).map(o => o.card.id), locki.uid) : ask(g2, pid, req));
+  await act.run();
+  assert.deepEqual(offered, ['FRERES', 'JERZEY1', 'LOCKI']);
+  // Locki pouvait contrer Tempo lui-même ; il l'a laissé passer
+  assert.equal(locki.tmp.protected, 0);
+  assert.deepEqual(asked, ['1:LOCKI']);
+}
+{
+  // Locki sous le Tempo adverse ne peut plus s'exiler pour contrer ; sous son propre Tempo, si
+  const { g, card } = setup([['FRERES'], ['LOCKI', 'JERZEY1']]);
+  const locki = card(1, 'LOCKI'), ev = { kind: 'capacity', by: 0, label: 'x' };
+  locki.tmp.protected = 0;
+  assert(!ids(counterOptions(g, 1, ev)).includes('LOCKI'));
+  locki.tmp.protected = 1;
+  assert(ids(counterOptions(g, 1, ev)).includes('LOCKI'));
+  // Le Tempo adverse n'empêche que ses propres effets : un effet de celui qui l'a posé l'exile encore
+  locki.tmp.protected = 0;
+  assert.equal(g.exile(locki, 0), true);
+}
+{
+  // Sous le Tempo adverse : plus de capacité qui exile ou renvoie son Perso, mais celles qui le retournent restent
+  const { g, card } = setup([['NEIL1', 'CHARLY1', 'KAIN2', 'FRERES'], ['LOCKI']]);
+  fight(g, card(0, 'FRERES'), card(1, 'LOCKI'));
+  g.ownKicks(0).push(...g.p(0).songe.filter(c => g.def(c).type === 'K' && g.def(c).rang === 'B').slice(0, 1));
+  const offered = () => actionsFor(g, 0, 'combat').map(a => a.card?.id);
+  for (const id of ['NEIL1', 'CHARLY1', 'KAIN2']) card(0, id).tmp.protected = 1;
+  const locked = offered();
+  for (const id of ['NEIL1', 'CHARLY1', 'KAIN2']) card(0, id).tmp.protected = 0;
+  const own = offered();
+  assert(!locked.includes('NEIL1') && !locked.includes('KAIN2'), locked.join());
+  assert(locked.includes('CHARLY1') && own.includes('CHARLY1'), locked.join());
+  assert(own.includes('NEIL1'), own.join());
 }
 console.log('contres OK');

@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import { comboSatisfied, NIGHTS } from './engine.js';
 import { sharesName, TEAMS } from './data.js';
+import { PERSO_ACTIONS, actionsFor, availableDamages, stripGain, teleportCands, unactivated } from './effects.js';
 
 const SUPPORT_PRIORITY = {
   FOUTEURS: 9, ART_DESTRUCTION: 8, SURVIVRE: 8, DANSE_KILL: 7, INDOMPTABLES: 8, FIESTA: 6, IMPERIAL_VEGA: 4,
@@ -14,8 +15,30 @@ const SUPPORT_PRIORITY = {
 };
 /** Valeur par nuit restante d'une capacité utile dès l'entrée dans l'Arène (pioche, recrutement, recherche). */
 const ENTRY_ABILITY = { JERZEY1: 1.1, SEALVIA1: 1.0, SAVANE2: 0.7, EVE2: 0.7, FELIX: 0.6, DIEU_CHAT: 0.5, NAORA1: 0.5, VULCAIN: 0.6, TERRENCE1: 0.4, JUNG: 0.3 };
+/** Persos whose entry ability recruits from the Groupe: worth nothing once the Groupe is empty. */
+const GROUPE_RECRUITERS = new Set(['SEALVIA1']);
+/**
+ * Combos whose damage sweeps the opponent's Arena, not only its fighter: worth entering while that Arena is small.
+ * Not Tornado Megapunch: measured negative in the Dolche deck, and the empty Groupe alone brings it in.
+ */
+const ARENA_SWEEPS = new Set(['ASMODHEUS', 'LION4']);
+/** Weight per remaining night of the damage such a Combo would do to the opponent's Arena (entries only). */
+const SWEEP_WEIGHT = 0.3;
+/** Entry sets the Expert search compares (the heuristic one first). */
+const ENTRY_CHOICES = 4;
+/** Persos that leave or flip themselves outside of PERSO_ACTIONS (counters, Jung): Fan Boy blocks them too. */
+const SELF_MOVE_COUNTERS = new Set(['LOCKI', 'NEIL2', 'RIBA', 'BIBI', 'ELVIS', 'ALANA_HUAM', 'JUNG']);
+/** Kicks whose ability is worth something even in a lost fight (Fame, Hand, Soutiens, Réserve, next nights). */
+const LASTING_COMBOS = new Set(['CHARLY2', 'TORO', 'ROI_FURY', 'JERZEY2', 'INNA', 'MAGOSS', 'TERRENCE2', 'TERRENCE3', 'EVE3', 'AKIM']);
+const LASTING_KICKS = new Set(['PAS_VU_VENIR', 'BLESSURE', 'KANINE', 'MOUSTIK', 'DANSE_VENTS', 'ENVOL', 'COUPER_COURT', 'PLAN', 'FUITE', 'SAUVE', 'ELECTRO_CHOC', 'PARTAGE', 'NEGOCIATION']);
+/** Abilities whose effect on a fight has no simple public bound: extra slot, Ranks, keywords, markers, Hand. */
+const UNBOUNDED_ACTS = new Set(['ISAAK1', 'FLAM2', 'DANSE_KILL', 'FUKMI', 'MANIAC1', 'CHARLY3']);
 /** Écart sous la valeur moyenne du Songe en dessous duquel une carte est remise au mulligan. */
 const MULL_MARGIN = 0.5;
+/** Persos that become inciblable for good when they enter the Arena. */
+const SAFE_ON_ENTRY = new Set(['SONIC1']);
+/** Value per remaining night of an Arena the opponent cannot fight (no Perso it may target). */
+const DENIAL = 5;
 const sigmoid = x => 1 / (1 + Math.exp(-x));
 const maxBy = (arr, f) => arr.reduce((best, x) => (best === undefined || f(x) > f(best) ? x : best), undefined);
 const minBy = (arr, f) => maxBy(arr, x => -f(x));
@@ -27,8 +50,11 @@ export function withoutBlocked(req) {
   return options.length ? { ...req, options } : req;
 }
 
+/** Violetta : Persos adverses de la Réserve qui peuvent entrer cette nuit et que +1 d'Aura en empêche. */
+const violettaTargets = (g, pid) => g.p(1 - pid).reserve.filter(c => !c.faceDown && g.aura(c) === g.s.night);
+
 export class Bot {
-  constructor({ delay = 0 } = {}) { this.delay = delay; this.plan = null; this.quiet = false; }
+  constructor({ delay = 0 } = {}) { this.delay = delay; this.quiet = false; }
 
   /** Raison d'une décision, pour le rapport de diagnostic (hors journal de partie, sans coût si le suivi est coupé). */
   note(g, text) { if (g.traceOn && !this.quiet) g.trace(`  ↳ ${text}`); }
@@ -101,7 +127,7 @@ export class Bot {
   estimatePower(g, pid, fighter, opp, { known = true } = {}) {
     let n = g.aura(fighter);
     if (opp?.id === 'SHUN1' && n > 1) n -= 1;
-    if (!known) return this.blindPower(g, fighter, n) * this.scaleOf(g, pid);
+    if (!known) return this.blindPower(g, fighter, Math.min(n, this.kickCards(g, pid, fighter)), opp) * this.scaleOf(g, pid);
     const kicks = g.p(pid).hand.filter(c => g.def(c).type === 'K');
     const scored = kicks.map(c => ({ c, f: this.approxForce(g, g.def(c), fighter, opp) })).sort((a, b) => b.f - a.f);
     const combo = g.def(fighter).combo;
@@ -112,17 +138,32 @@ export class Bot {
       if (pick) {
         const rest = scored.filter(x => !pick.includes(x.c)).slice(0, n - pick.length);
         const withCombo = [...scored.filter(x => pick.includes(x.c)), ...rest];
-        const sumCombo = withCombo.reduce((a, x) => a + x.f, 0) + combo.bonus;
-        if (sumCombo > chosen.reduce((a, x) => a + x.f, 0)) { chosen = withCombo; bonus = combo.bonus; }
+        const cb = this.comboBonusVs(g, fighter, opp), sumCombo = withCombo.reduce((a, x) => a + x.f, 0) + cb;
+        if (sumCombo > chosen.reduce((a, x) => a + x.f, 0)) { chosen = withCombo; bonus = cb; }
       }
     }
     return chosen.reduce((a, x) => a + x.f, 0) + bonus;
   }
 
+  /** Most Kicks a player could pose, from public information only: cards in Hand, plus those visible cards may draw in a fight. */
+  kickCards(g, pid, fighter) {
+    const p = g.p(pid);
+    const sabba = p.arena.some(c => c.id === 'SABBA' && !c.faceDown) && !g.usedTonight(pid, 'Élu du pinceau');
+    const crane = g.lieu(pid).effect === 'CRANE' && !p.lieuUsed[0] && !p.lieuUsedNight;
+    const fouteurs = g.hasSupport(pid, 'FOUTEURS') && g.hasKw(fighter, 'LUCKY STARS');
+    return p.hand.length + !!sabba + !!crane + !!fouteurs;
+  }
+
   /** Puissance attendue d'un combattant dont la Main est inconnue (modèle a priori, calé sur des parties bot contre bot). */
-  blindPower(g, f, n = g.aura(f)) {
+  blindPower(g, f, n = g.aura(f), opp = null) {
     const combo = g.def(f).combo;
-    return n * 2.3 + (combo && n >= combo.ranks.length ? combo.bonus * 0.45 : 0);
+    return n * 2.3 + (combo && n >= combo.ranks.length ? this.comboBonusVs(g, f, opp) * 0.45 : 0);
+  }
+
+  /** Bonus Combo printed on the fighter, or the one its Combo sets against this opponent (Toro: 10 against a Seigneur, Kaiser or Duc). */
+  comboBonusVs(g, f, opp) {
+    if (f.id === 'TORO' && opp && ['SEIGNEUR', 'KAISER', 'DUC'].some(k => g.hasKw(opp, k))) return 10;
+    return g.def(f).combo.bonus;
   }
 
   /**
@@ -173,14 +214,16 @@ export class Bot {
 
   // ── Mise en place ─────────────────────────────────────────
   /**
-   * Deux mulligans (R69/R70). `ctx.zone` : 'groupe' (3 Persos) ou 'songe' (7 cartes).
-   * L'ordre de la réponse est l'ordre de remise sous la pile : la première carte remise est la première
-   * que l'on retrouvera (recrutée ou piochée), la dernière est tout au fond.
+   * Mulligan (R69/R70). `ctx.zone` : 'both' (les 10 cartes d'un coup), ou pour les anciens rapports 'groupe'
+   * (3 Persos) puis 'songe' (7 cartes). L'ordre de la réponse est, pile par pile, l'ordre de remise sous la pile :
+   * la première carte remise est la première que l'on retrouvera (recrutée ou piochée), la dernière est tout au fond.
    */
   mulligan(g, pid, req) {
     const ids = o => o.map(x => x.id);
+    const persos = req.options.filter(o => g.def(o.card).type === 'P'), songe = req.options.filter(o => !persos.includes(o));
     if (req.ctx?.zone === 'groupe') return ids(this.persoMulligan(g, pid, req.options));
-    return ids(this.songeMulligan(g, pid, req.options));
+    if (req.ctx?.zone === 'songe') return ids(this.songeMulligan(g, pid, req.options));
+    return [...ids(songe.length ? this.songeMulligan(g, pid, songe) : []), ...ids(persos.length ? this.persoMulligan(g, pid, persos) : [])];
   }
 
   /**
@@ -241,6 +284,54 @@ export class Bot {
     return ((d.aura ?? 0) * 1.1 + (d.combo ? 0.5 : 0) + (ENTRY_ABILITY[d.id] ?? 0)) * left;
   }
 
+  /**
+   * Same value in the real game: a recruiter is only worth the nights its Groupe can still feed, and a Combo
+   * whose damage sweeps the opponent's Arena (Météore Punition, Aqua Testamento) is worth what it would do now.
+   */
+  liveEntryValue(g, pid, c, night) {
+    const d = g.def(c), left = NIGHTS - night + 1;
+    let v = this.entryValue(g, c, night);
+    if (GROUPE_RECRUITERS.has(d.id)) v -= ENTRY_ABILITY[d.id] * Math.max(0, left - g.p(pid).groupe.length);
+    if (ARENA_SWEEPS.has(d.id)) v += SWEEP_WEIGHT * this.comboThreat(g, pid, d.id) * left;
+    return v;
+  }
+
+  /** Damage of the Combo of `id` on the best target of the opponent's Arena, above a plain damage (1). */
+  comboThreat(g, pid, id) {
+    const targets = g.visibleArena(1 - pid).filter(t => !g.isInciblable(t, pid));
+    return Math.max(0, ...targets.map(t => this.damageValue(g, pid, id, t) - 1));
+  }
+
+  /** Net value of `c` entering at `night`: a Perso sharing its name leaves the Arena (R40). */
+  entryGain(g, pid, c, night) {
+    const same = g.visibleArena(pid).filter(x => x !== c && sharesName(g.def(x), g.def(c)));
+    return this.liveEntryValue(g, pid, c, night) - same.reduce((a, x) => a + this.liveEntryValue(g, pid, x, night), 0);
+  }
+
+  /**
+   * Target denial: while no Perso of the Arena may be targeted (Sonic, plus one Perso covered each night by Alana's
+   * Boîte invisible), the opponent cannot fight in its Baston. A lone Perso counts only while its partner (Alana for
+   * Sonic, Sonic for Alana) may still join it: alone for good, it stops the development of the Arena (Sonic in the
+   * Killer and Dolche decks).
+   */
+  denialValue(g, pid, arena, night) {
+    const safe = c => c.tmp.inciblable || SAFE_ON_ENTRY.has(c.id);
+    if (arena.length === 1) {
+      const [c] = arena, partner = safe(c) ? x => x.id === 'ALANA2' : c.id === 'ALANA2' ? x => SAFE_ON_ENTRY.has(x.id) : null;
+      if (!partner || !g.p(pid).reserve.concat(g.p(pid).groupe).some(partner)) return 0;
+    }
+    if (!arena.length) return 0;
+    const open = arena.filter(c => !safe(c)).length;
+    return open <= (arena.some(c => c.id === 'ALANA2') ? 1 : 0) ? DENIAL * (NIGHTS - night + 1) : 0;
+  }
+
+  /** Change of that value when `entering` joins the Arena at `night` (R40: a Perso sharing its name leaves). */
+  denialGain(g, pid, entering, night) {
+    if (!entering.length) return 0;
+    const arena = g.visibleArena(pid), after = [...arena.filter(x => !entering.some(c => sharesName(g.def(x), g.def(c)))), ...entering];
+    return this.denialValue(g, pid, after, night) - this.denialValue(g, pid, arena, night);
+  }
+
   /** Meilleur ensemble de Persos à faire entrer (somme des Auras ≤ nuit, pas de nom partagé avec l'Arène). */
   bestEntry(g, reserve, night, arena = []) {
     const cands = reserve.filter(c => g.def(c).aura <= night && !arena.some(x => sharesName(g.def(x), g.def(c))));
@@ -267,10 +358,11 @@ export class Bot {
     const rest = g.p(pid).songe;
     const avg = rest.length ? rest.reduce((a, c) => a + val(c), 0) / rest.length : 0;
     const scored = options.map(o => ({ o, v: val(o.card) }));
-    let out = scored.filter(x => x.v < avg - MULL_MARGIN);
+    const out = scored.filter(x => x.v < avg - MULL_MARGIN);
     // Il faut de quoi poser quelques Kicks : on ne garde pas une Main sans Kick jouable
-    const kicksKept = scored.filter(x => g.def(x.o.card).type === 'K' && !out.includes(x)).length;
-    if (kicksKept < 3) out = scored.filter(x => g.def(x.o.card).type !== 'K' || x.v < avg - MULL_MARGIN);
+    const isKick = x => g.def(x.o.card).type === 'K';
+    for (let kept = scored.filter(x => isKick(x) && !out.includes(x)).length; kept < 3 && out.some(isKick); kept++)
+      out.splice(out.indexOf(maxBy(out.filter(isKick), x => x.v)), 1);
     return out.sort((a, b) => b.v - a.v).map(x => x.o);
   }
 
@@ -306,17 +398,21 @@ export class Bot {
     const has = id => p.hand.some(c => c.id === id) || g.visibleSupports(pid).some(c => c.id === id);
 
     const s = byCard('SEALVIA1'); if (s) return s.id;
+    // Tempo Temperus before the Boîte invisible, on the Locki that would counter it: he can no longer exile himself
+    const tempo = byCard('TEMPO');
+    if (tempo && byCard('ALANA2') && this.boxCounter(g, pid)) return tempo.id;
     for (const id of ['JERZEY1', 'DIEU_CHAT', 'FELIX', 'SAVANE2', 'EVE2', 'NAORA1', 'NAORA2', 'ALANA2', 'FANBOY', 'IMPERIAL_VEGA']) {
       const a = byCard(id);
-      if (a) return a.id;
+      if (a && (id !== 'FANBOY' || this.fanboyTargets(g, pid).length)) return a.id;
     }
     const volt = byCard('CITY_VOLT');
     if (volt && g.visibleArena(1 - pid).some(c => g.aura(c) >= 2)) return volt.id;
+    const isaak = byCard('ISAAK2');
+    if (isaak && this.isaakGain(g, pid, isaak.card, req.options.some(o => o.id === 'enter')) > 0) return isaak.id;
     const austin = byCard('AUSTIN');
     if (austin && p.reserve.some(c => g.aura(c) === n + 1 && g.aura(c) >= 3)) return austin.id;
     const boro = byCard('BORO');
     if (boro && (!p.teams.has('FLOCONS') || p.groupe.some(c => g.hasKw(c, 'FLOCONS')))) return boro.id;
-    const tempo = byCard('TEMPO');
     if (tempo && n >= 3 && g.visibleArena(pid).some(c => g.aura(c) >= 4)) return tempo.id;
 
     const lieuActs = acts.filter(o => o.lieuIndex != null);
@@ -347,6 +443,35 @@ export class Bot {
     return 'end';
   }
 
+  /** Net value of Isaak's Téléportation: what he leaves, what enters, and the entries still possible before and after. */
+  isaakGain(g, pid, isaak, canEnter) {
+    const p = g.p(pid), { arena, reserve } = p, n = g.s.night;
+    const entry = () => (canEnter ? (this.enterPick(g, pid), this.lastEntry.bestV) : 0);
+    const before = this.liveEntryValue(g, pid, isaak, n) + entry();
+    try {
+      p.arena = arena.filter(c => c !== isaak);
+      const without = p.arena;
+      return Math.max(...teleportCands(g, pid).filter(c => c.id !== 'ISAAK2').map(c => {
+        p.arena = without; p.reserve = reserve;
+        const v = this.entryGain(g, pid, c, n);
+        const same = g.visibleArena(pid).filter(x => sharesName(g.def(x), g.def(c)));
+        p.arena = [...without.filter(x => !same.includes(x)), c];
+        p.reserve = [...reserve.filter(x => x !== c), ...same];
+        return v + entry() - before;
+      }), -Infinity);
+    } finally { Object.assign(p, { arena, reserve }); }
+  }
+
+  /** Opposing Persos whose ability Fan Boy really blocks. */
+  fanboyTargets(g, pid) {
+    return g.visibleArena(1 - pid).filter(c => (PERSO_ACTIONS[c.id]?.selfMove || SELF_MOVE_COUNTERS.has(c.id)) && !g.isInciblable(c, pid));
+  }
+
+  /** The Lieu can still search a Soutien: better before Soutenir, which is done once. */
+  searchesSoutien(g, req) {
+    return req.options.some(o => o.lieuIndex === 1 && g.lieu(g.s.active).effect === 'DEESSES');
+  }
+
   supportPick(g, pid) {
     const vis = new Set(g.supportStacks(pid).map(s => s[s.length - 1].id));
     const hasSacha = [...g.p(pid).arena, ...g.p(pid).reserve].some(c => c.id === 'SACHA');
@@ -370,26 +495,39 @@ export class Bot {
   /** Zones pleines : on recouvre le Soutien le moins utile. */
   supportSlot(g, pid, req) { return minBy(req.options, o => SUPPORT_PRIORITY[o.card?.id] ?? 3).id; }
 
-  enterPick(g, pid) {
-    const p = g.p(pid), night = g.s.night, arena = g.visibleArena(pid);
+  /** Every entry worth something (value > 0), best first; ties keep the order of the Réserve. */
+  entrySets(g, pid) {
+    const p = g.p(pid), night = g.s.night;
     // Un Perso qui partage son nom avec l'Arène la remplace : on ne le compte que s'il vaut mieux
     const cands = p.reserve.filter(c => g.aura(c) <= night && !c.faceDown);
-    const N = Math.min(cands.length, 12);
-    let best = [], bestV = 0;
+    const N = Math.min(cands.length, 12), sets = [];
     for (let mask = 1; mask < 1 << N; mask++) {
       const set = cands.filter((_, i) => mask & (1 << i));
       if (set.reduce((a, c) => a + g.aura(c), 0) > night) continue;
       // R40 : pas deux Persos qui partagent un nom (« Huam » et « Alana & Huam »)
       if (set.some((a, i) => set.some((b, j) => i < j && sharesName(g.def(a), g.def(b))))) continue;
-      let v = 0;
-      for (const c of set) {
-        const same = arena.find(x => sharesName(g.def(x), g.def(c)));
-        v += this.entryValue(g, c, night) - (same ? this.entryValue(g, same, night) : 0);
-      }
-      if (v > bestV) { bestV = v; best = set; }
+      let v = this.denialGain(g, pid, set, night);
+      for (const c of set) v += this.entryGain(g, pid, c, night);
+      if (v > 0) sets.push({ set, v });
     }
+    return { cands, sets: sets.sort((a, b) => b.v - a.v) };
+  }
+  enterPick(g, pid) {
+    const { cands, sets } = this.entrySets(g, pid), night = g.s.night;
+    const best = sets[0]?.set ?? [], bestV = sets[0]?.v ?? 0;
     this.lastEntry = { night, best, bestV, cands };
     return best;
+  }
+  /**
+   * The entry as a single choice among the best sets, so that the Expert search can compare them
+   * (it only searches single choices). `value` is the answer to the real question (uids).
+   */
+  entryChoices(g, pid, req, k = ENTRY_CHOICES) {
+    const offered = new Set(req.options.map(o => o.id));
+    const options = this.entrySets(g, pid).sets.filter(s => s.set.every(c => offered.has(c.uid))).slice(0, k).map(({ set }) => ({
+      id: `set:${set.map(c => c.uid).join(',')}`, label: set.map(c => g.label(c)).join(' + '), cards: set, value: set.map(c => c.uid),
+    }));
+    return { ...req, min: 1, max: 1, options };
   }
   enter(g, pid) {
     const set = this.enterPick(g, pid), e = this.lastEntry;
@@ -429,18 +567,16 @@ export class Bot {
   bastonFighter(g, pid, req) {
     const mine = req.options.filter(o => o.card).map(o => o.card);
     const best = this.bestPair(g, pid, mine, g.targetCandidates(pid));
-    this.plan = best;
     if (!(best && best.v > 0.15)) this.note(g, 'passe la Baston (meilleure valeur ≤ 0,15)');
     return best && best.v > 0.15 ? best.f.uid : 'none';
   }
+  /** Best target for the fighter already chosen (`ctx.fighter`), with no memory of a previous Baston. */
   bastonTarget(g, pid, req) {
-    const t = this.plan?.t;
-    return req.options.find(o => o.card === t)?.id ?? maxBy(req.options, o => g.aura(o.card)).id;
+    const f = g.find(req.ctx.fighter);
+    return maxBy(req.options, o => this.evalPair(g, pid, f, o.card).v).id;
   }
   provocFighter(g, pid, req) {
-    const best = this.bestPair(g, pid, req.options.map(o => o.card), g.targetCandidates(pid));
-    this.plan = best;
-    return best.f.uid;
+    return this.bestPair(g, pid, req.options.map(o => o.card), g.targetCandidates(pid)).f.uid;
   }
   provocTarget(g, pid, req) { return this.bastonTarget(g, pid, req); }
   finBaston(g, pid, req) {
@@ -454,7 +590,7 @@ export class Bot {
   margin(g, pid) { return g.power(pid) - g.power(1 - pid); }
 
   /** Simule la pose d'un Kick de la Main et renvoie le gain de marge estimé. */
-  kickValue(g, pid, card) {
+  kickValue(g, pid, card, { marginOnly = false } = {}) {
     const sd = g.side(pid), d = g.def(card);
     const before = this.margin(g, pid);
     const k = { ...card, zone: 'kicks', base: d.force, rang: d.rang, markers: [], activated: true, countered: false, piege: 0, cap: null, shielded: false };
@@ -483,7 +619,7 @@ export class Bot {
         case 'NADINE': { const x = Math.min(3, g.aura(g.fighter(1 - pid))); if (x) k.markers.push({ v: x, src: pid }); break; }
         case 'TRAVAIL': { const x = Math.min(3, g.visibleArena(pid).filter(c => g.hasKw(c, 'KILL STARS')).length); if (x) k.markers.push({ v: x, src: pid }); break; }
         case 'TELLURIQUE': { const x = g.lieuActivated(pid); if (x) k.markers.push({ v: x, src: pid }); break; }
-        case 'VIOLENCE': extra += 1.2; break;
+        case 'VIOLENCE': { const top = g.p(pid).songe.at(-1); extra += top?.seenBy?.includes(pid) ? g.def(top).force ?? 0 : 1.2; break; }
         case 'CROCS': extra += 1.4; break;
         case 'ATT_FOUDROYANTE': extra += Math.min(2, Math.max(0, ...g.ownKicks(1 - pid).map(x => g.kickForce(x)))); break;
         case 'KANINE': extra += 0.6 + (g.ownKicks(1 - pid).length ? 1 : 0); break;
@@ -517,9 +653,73 @@ export class Bot {
     if (d.rang === '★' && g.hasKw(g.fighter(pid), 'LUCKY STARS') && g.hasSupport(pid, 'FOUTEURS') && !g.s.combat.usedCombat.has(`fouteurs${pid}`)) extra += 1.3;
     const after = this.margin(g, pid);
     undo.reverse().forEach(u => u());
+    if (marginOnly) return after - before + extra;
     const winning = after > 0;
     if (d.abType === 'DÉGÂT' && cond) extra += winning ? 1.5 : 0.3;
     return after - before + extra - 0.15;
+  }
+
+  /** Generous bound: can the fight still be tied with every Kick and action left, if the opponent adds nothing more? */
+  hopeless(g, pid, kicks, acts) {
+    const sd = g.side(pid), combo = g.def(g.fighter(pid)).combo;
+    const slots = sd.max - sd.turns + acts.filter(o => o.card?.id === 'ISAAK1').length;
+    const vs = kicks.map(c => this.kickValue(g, pid, c, { marginOnly: true })).sort((a, b) => b - a).slice(0, slots);
+    const bonus = combo && !sd.comboActive && sd.kicks.length + slots >= combo.ranks.length ? g.comboBonus(pid) + this.comboCapValue(g, pid, g.fighter(pid)) : 0;
+    const gains = acts.reduce((a, o) => a + Math.max(0, this.actionValue(g, pid, o).gain), 0);
+    // 2 per Kick: markers of one Kick on another, Soutiens, draws
+    return this.margin(g, pid) + vs.reduce((a, v) => a + Math.max(0, v) + 2, 0) + bonus + gains < 0;
+  }
+  /** Is a Kick worth posing in a fight that cannot be tied any more? */
+  lastingKick(g, pid, c, kicks) {
+    const sd = g.side(pid), f = g.fighter(pid), d = g.def(c);
+    const k = { ...c, zone: 'kicks', rang: d.rang, markers: [] };
+    if (LASTING_KICKS.has(c.id) && g.kickCondMet(k) && !sd.silenceAll && !sd.silenceNext) return true;
+    if (d.rang === '★' && g.hasKw(f, 'LUCKY STARS') && g.hasSupport(pid, 'FOUTEURS') && !g.s.combat.usedCombat.has(`fouteurs${pid}`)) return true;
+    const left = sd.max - sd.turns;
+    if (g.hasSupport(pid, 'INDOMPTABLES') && g.hasKw(f, 'INDOMPTABLES') && g.power(pid) < 17) {
+      const vs = kicks.map(x => this.kickValue(g, pid, x, { marginOnly: true })).sort((a, b) => b - a).slice(0, left);
+      if (g.power(pid) + vs.reduce((a, v) => a + Math.max(0, v), 0) >= 17) return true;
+    }
+    // A Combo whose ability reaches beyond the fight
+    const combo = g.def(f).combo;
+    return !!combo && !sd.comboActive && LASTING_COMBOS.has(f.id) && combo.ranks.includes(d.rang) && sd.kicks.length + left >= combo.ranks.length;
+  }
+
+  /** Certain win: the opponent has no slot left and cannot tie any more, even with every ability still usable (public information only). */
+  secured(g, pid) {
+    const o = 1 - pid, os = g.side(o), m = this.margin(g, pid);
+    if (m <= 0 || os.turns < os.max || os.hidden) return false;
+    const acts = [...actionsFor(g, o, 'combat'), ...actionsFor(g, o, 'denouement')].filter(a => !a.blocked);
+    if (acts.some(a => UNBOUNDED_ACTS.has(a.card?.id))) return false;
+    const gain = a => (a.lieuIndex != null ? 1 : Math.ceil(Math.max(0, this.actionValue(g, o, a).gain)));
+    const dague = q => g.ownKicks(q).filter(k => k.id === 'DAGUE' && g.kickActive(k)).length;
+    // Dague de givre is mandatory at the Dénouement: one limits a Kick, ours may also feed a Piège incendiaire
+    const dagues = dague(o) * Math.max(0, ...g.ownKicks(pid).map(k => g.kickForce(k) - 3))
+      + g.ownKicks(o).filter(k => k.id === 'PIEGE' && g.kickActive(k)).length * Math.min(3, dague(pid));
+    // Neil doubles a Kick, with what the other abilities added to it
+    const others = acts.filter(a => a.card?.id !== 'NEIL1').reduce((s, a) => s + gain(a), 0), neil = acts.find(a => a.card?.id === 'NEIL1');
+    return m > others + dagues + (neil ? gain(neil) + others : 0);
+  }
+  /** A Kick that brings nothing to a secured fight: no new damage, no lasting effect, no threshold of 17, no Combo. */
+  idleKick(g, pid, c, kicks) {
+    const sd = g.side(pid), f = g.fighter(pid), d = g.def(c), left = sd.max - sd.turns, p = g.power(pid);
+    if (sd.silenceNext > 0 && sd.silenceNext < left) return false; // it may take the silence instead of the next Kick
+    if (this.lastingKick(g, pid, c, kicks)) return false;
+    const active = g.kickCondMet({ ...c, zone: 'kicks' }) && !sd.silenceAll && !sd.silenceNext;
+    // Only one damage per fight; Batte and Moby Dick have a cost that another damage saves
+    if (active && d.abType === 'DÉGÂT' && !availableDamages(g, pid).some(x => x.id === c.id)) return false;
+    // Another Kick from the Songe, or a Fouteurs roll
+    if (active && (c.id === 'TOMBE_PIC' || (c.id === 'SUCETTE' && g.hasSupport(pid, 'FOUTEURS')))) return false;
+    if (p < 17 && (g.hasSupport(pid, 'BATTE') || (g.hasSupport(pid, 'INDOMPTABLES') && g.hasKw(f, 'INDOMPTABLES')))) {
+      const acts = actionsFor(g, pid, 'combat').filter(a => !a.blocked).reduce((s, a) => s + Math.max(0, this.actionValue(g, pid, a).gain), 0);
+      const vs = kicks.map(x => this.kickValue(g, pid, x, { marginOnly: true })).sort((a, b) => b - a).slice(0, left);
+      if (p + acts + vs.reduce((s, v) => s + Math.max(0, v) + 2, 0) >= 17) return false;
+    }
+    // Does it lower the number of Ranks still missing, with enough slots for the rest?
+    const combo = g.def(f).combo, ranks = sd.kicks.map(k => k.rang).filter(Boolean);
+    if (!combo || sd.comboActive) return true;
+    return !Array.from({ length: left }, (_, n) => Array(n).fill('★')).some(rest =>
+      comboSatisfied(combo.ranks, [...ranks, d.rang, ...rest]) && !comboSatisfied(combo.ranks, [...ranks, ...rest]));
   }
 
   comboCapValue(g, pid, f) {
@@ -547,6 +747,34 @@ export class Bot {
     }
   }
 
+  /**
+   * Margin won by one more Kick (Isaak « Je reviens »), or 0 if it changes nothing useful: result of the fight,
+   * Combo, threshold of 17. The extra slot may also stay empty: Étalé en un coup is then active again.
+   */
+  extraKickGain(g, pid) {
+    const sd = g.side(pid), f = g.fighter(pid), left = sd.max - sd.turns, oppLeft = g.side(1 - pid).max - g.side(1 - pid).turns;
+    const kicks = g.p(pid).hand.filter(c => g.def(c).type === 'K');
+    if (left > 0) {
+      if (kicks.length <= left) return 0;
+      const v = kicks.map(c => this.kickValue(g, pid, c, { marginOnly: true })).sort((a, b) => b - a);
+      // Both hands are still playing: a free slot of the opponent counts as an average Kick (see blindPower)
+      const without = this.margin(g, pid) + v.slice(0, left).reduce((a, x) => a + x, 0) - 2.3 * oppLeft;
+      return Math.sign(without + v[left]) > Math.sign(without) ? v[left] : 0;
+    }
+    const m = this.margin(g, pid), p = g.power(pid);
+    sd.max++;
+    let gain = this.margin(g, pid) - m, combo = 0;
+    const base = gain, ranks = sd.kicks.map(k => k.rang), need = g.def(f).combo?.ranks;
+    for (const c of kicks) {
+      gain = Math.max(gain, base + this.kickValue(g, pid, c, { marginOnly: true }));
+      if (need && !sd.comboActive && comboSatisfied(need, [...ranks, g.def(c).rang].filter(Boolean))) combo = this.comboCapValue(g, pid, f);
+    }
+    sd.max--;
+    const r = m + gain;
+    const reach17 = p < 17 && p + gain >= 17 && ((g.hasSupport(pid, 'INDOMPTABLES') && g.hasKw(f, 'INDOMPTABLES')) || (r >= 0 && g.hasSupport(pid, 'BATTE')));
+    return gain > 0 && (Math.sign(r) > Math.sign(m) || reach17 || (r >= 0 && combo > 1)) ? gain : 0;
+  }
+
   /** Gain et coût estimés d'une action de combat. */
   actionValue(g, pid, opt) {
     const o = 1 - pid, c = opt.card, kicks = g.ownKicks(pid);
@@ -570,11 +798,11 @@ export class Bot {
         const theirs = maxBy(g.ownKicks(o), k => k.base), mine = minBy(kicks, k => k.base);
         return { gain: theirs && mine ? 2 * (theirs.base - mine.base) : 0, cost: 1.5, late: true };
       }
-      case 'FUKMI': return { gain: g.ownKicks(o).reduce((a, k) => a + k.markers.filter(m => m.src === o && m.v > 0).reduce((s, m) => s + m.v, 0), 0), cost: 1, late: true };
+      case 'FUKMI': return { gain: Math.max(0, ...[...kicks, ...g.ownKicks(o)].map(k => stripGain(g, pid, k))), cost: 1, late: true };
       case 'CELESTE2': return { gain: 2 * kicks.filter(k => g.kickHasKw(k, 'TITAN')).length, cost: 0, late: true };
-      case 'ISAAK1': return { gain: g.p(pid).hand.some(x => g.def(x).type === 'K') ? 2 : 0, cost: 1, late: false };
+      case 'ISAAK1': return { gain: this.extraKickGain(g, pid), cost: 1, late: true };
       case 'BAGUE_FEU': return { gain: 1, cost: 0.4, late: true };
-      case 'DEBARRASSER': return { gain: kicks.filter(k => !k.activated).length, cost: 0, late: true };
+      case 'DEBARRASSER': return { gain: unactivated(g, pid), cost: 0, late: true };
       // Nathalie ne bloque que le texte du Combo adverse (R66) : on évalue cette capacité
       case 'NATHALIE': return { gain: this.comboCapValue(g, o, g.fighter(o)) * 0.9, cost: 0.4, late: false };
       case 'ANGELITO': return { gain: 1.5, cost: 0, late: false };
@@ -608,11 +836,16 @@ export class Bot {
     }
     const sd = g.side(pid);
     const left = sd.max - sd.turns;
-    const isaak = req.options.find(o => o.card?.id === 'ISAAK1');
-    if (isaak && left === 1 && g.p(pid).hand.filter(c => g.def(c).type === 'K').length >= 2) return isaak.id;
+    // Isaak waits for the last window, unless Big Nova Bang may lock him before
+    const isaak = req.options.find(o => o.card?.id === 'ISAAK1'), os = g.side(1 - pid);
+    if (isaak && left === 1 && os.turns < os.max && g.hasKw(g.fighter(1 - pid), 'GLACE') && this.extraKickGain(g, pid) > 0) return isaak.id;
     const kicks = req.options.filter(o => o.id.startsWith('kick:'));
     if (!kicks.length) { this.note(g, 'passe : aucun Kick jouable'); return 'pass'; }
-    const scored = kicks.map(o => ({ o, v: this.kickValue(g, pid, o.card) }));
+    const cards = kicks.map(o => o.card);
+    const lost = this.hopeless(g, pid, cards, req.options.filter(o => o.action));
+    const won = !lost && this.secured(g, pid);
+    const scored = kicks.filter(o => (!lost || this.lastingKick(g, pid, o.card, cards)) && (!won || !this.idleKick(g, pid, o.card, cards))).map(o => ({ o, v: this.kickValue(g, pid, o.card) }));
+    if (!scored.length) { this.note(g, `passe : combat ${won ? 'gagné' : 'perdu'}`); return 'pass'; }
     const best = maxBy(scored, x => x.v);
     if (!(best.v > 0)) this.note(g, `passe : ${scored.map(x => `${g.label(x.o.card)} v${x.v.toFixed(1)}`).join(', ')}`);
     return best.v > 0 ? best.o.id : 'pass';
@@ -625,8 +858,15 @@ export class Bot {
     const stake = g.aura(g.fighter(1 - pid)) + g.aura(g.fighter(pid));
     const useful = acts.filter(a => a.gain > 0 && a.gain - a.cost > -1 && m + a.gain >= 0 && m <= 0 && stake > a.cost);
     if (useful.length) return minBy(useful, a => a.cost - a.gain * 0.1).o.id;
+    const isaak = acts.find(a => a.o.card?.id === 'ISAAK1' && a.gain > 0);
+    if (isaak && (m > 0 || m + isaak.gain < 0)) return isaak.o.id; // Combo or threshold: the result does not change
     const cheap = acts.filter(a => a.cost <= 0 && a.gain > 0 && m <= 2);
     return cheap.length ? cheap[0].o.id : 'pass';
+  }
+  /** Crépuscule adverse : Violetta tant qu'un Perso adverse peut encore entrer et que +1 d'Aura l'en empêche. */
+  window_crepuscule(g, pid, req) {
+    const vio = req.options.find(o => o.card?.id === 'VIOLETTA');
+    return vio && !g.s.crepDone?.enter && violettaTargets(g, pid).length ? vio.id : 'pass';
   }
   window_denouement(g, pid, req) {
     const m = this.margin(g, pid);
@@ -672,6 +912,50 @@ export class Bot {
     const any = req.options.find(x => x.lieuIndex != null);
     if (any && this.lieuEager(g, pid)) return any.id;
     return 'pass';
+  }
+  /** Entry at the end of the night: the Perso plays from the next one; after the last, only a tie-break can matter. */
+  finNuitGain(g, pid, c) {
+    if (g.s.night < NIGHTS) return this.entryGain(g, pid, c, g.s.night + 1) + this.denialGain(g, pid, [c], g.s.night + 1);
+    const tied = g.p(0).renommee === g.p(1).renommee && g.visibleArena(pid).length <= g.visibleArena(1 - pid).length;
+    return tied && !g.visibleArena(pid).some(x => sharesName(g.def(x), g.def(c))) ? 1 : 0;
+  }
+  window_finNuit(g, pid, req) {
+    const p = g.p(pid), act = req.options.find(o => o.card?.id === 'REJOINS');
+    if (!act) return 'pass';
+    const useful = p.groupe.length >= 4
+      ? p.reserve.some(c => !c.faceDown && g.aura(c) <= g.s.night && this.finNuitGain(g, pid, c) > 0)
+      : g.s.night < NIGHTS && !p.drawTo8 && p.hand.length < 8 && p.songe.length >= 8 - p.hand.length;
+    return useful ? act.id : 'pass';
+  }
+
+  /**
+   * Moves that are almost always wasted: `expert.js` does not search them (a human may still play them).
+   * The answer `keep` of the heuristic is never dropped.
+   */
+  withoutWasted(g, pid, req, keep) {
+    const kicks = req.kind === 'kickTurn' ? req.options.filter(o => o.id.startsWith('kick:')).map(o => o.card) : [];
+    const won = kicks.length > 0 && this.secured(g, pid);
+    const wasted = o => {
+      if (o.id === keep) return false;
+      switch (req.kind) {
+        case 'crepuscule': return (o.id === 'support' && (!this.supportPick(g, pid).length || this.searchesSoutien(g, req))) || (o.id === 'enter' && !this.enterPick(g, pid).length) || (o.card?.id === 'FANBOY' && !this.fanboyTargets(g, pid).length);
+        case 'target': return req.title === 'Perso adverse à surveiller' && !this.fanboyTargets(g, pid).includes(o.card);
+        // Boîte invisible on a Perso already inciblable, or left in the Réserve
+        case 'protect': { const box = this.boxCands(g, pid, req); return !!box?.length && !box.includes(o); }
+        // Drawing first costs the +1 of Sabba; she may not be able to act later against a « Glace » fighter (Big Nova Bang)
+        case 'kickTurn': if (won && o.id.startsWith('kick:')) return this.idleKick(g, pid, o.card, kicks);
+          return o.card?.id === 'SABBA' && !g.ownKicks(pid).length && g.side(pid).max - g.side(pid).turns >= 2
+          && g.p(pid).hand.some(c => g.def(c).type === 'K') && !g.hasKw(g.fighter(1 - pid), 'GLACE');
+        // Before the Dénouement no Kick can be posed any more: with none posted, her +1 has no target (only an extra Kick of Isaak could give one)
+        case 'window:combat': return o.card?.id === 'SABBA' && !g.ownKicks(pid).length && !req.options.some(x => x.card?.id === 'ISAAK1');
+        // A Perso that leaves at once, or sends a better one away (R40)
+        case 'teleport': return !!o.card && !req.title.startsWith('Échanger') && g.visibleArena(pid).some(x => x !== o.card && sharesName(g.def(x), g.def(o.card)))
+          && this.teleportGain(g, pid, req, o.card) <= 0;
+      }
+      return false;
+    };
+    const options = req.options.filter(o => !wasted(o));
+    return options.length === req.options.length ? req : { ...req, options };
   }
 
   // ── Contres ───────────────────────────────────────────────
@@ -750,10 +1034,19 @@ export class Bot {
   target(g, pid, req) {
     const opts = req.options.filter(o => o.card);
     if (!opts.length) return 'none';
+    if (req.title.endsWith('dont retirer les marqueurs adverses')) return maxBy(opts, o => stripGain(g, pid, o.card)).id;
+    if (req.title.startsWith('Perso adverse de la Réserve (+1')) {
+      const blocked = opts.filter(o => violettaTargets(g, pid).includes(o.card));
+      return maxBy(blocked.length ? blocked : opts, o => g.aura(o.card)).id;
+    }
     const val = c => (c.zone === 'kicks' ? g.kickForce(c) + (c.markers.reduce((a, m) => a + Math.max(0, m.v), 0) * 0.3)
       : g.def(c).type === 'P' ? g.aura(c) : SUPPORT_PRIORITY[c.id] ?? 3);
     const theirs = opts.filter(o => o.card.owner !== pid);
     if (theirs.length) {
+      if (req.title === 'Perso adverse à surveiller') {
+        const useful = theirs.filter(o => this.fanboyTargets(g, pid).includes(o.card));
+        if (useful.length) return maxBy(useful, o => val(o.card)).id;
+      }
       if (req.title.startsWith('Nouveau combattant')) {
         const cur = g.fighter(1 - pid);
         const better = theirs.filter(o => g.aura(o.card) > g.aura(cur));
@@ -797,9 +1090,47 @@ export class Bot {
   cost(g, pid, req) { return this.pick(g, req, c => g.aura(c), false); }
   recycle(g, pid, req) { return this.pick(g, req, c => g.aura(c)); }
   takeBack(g, pid, req) { return this.pick(g, req, c => g.def(c).force); }
-  protect(g, pid, req) { return this.pick(g, req, c => g.aura(c)); }
+  /** Alana's Boîte invisible: Persos the opponent could target, in the Arena or about to enter it this Crépuscule. */
+  boxCands(g, pid, req) {
+    if (!req.title.startsWith('Perso qui devient inciblable')) return null;
+    const p = g.p(pid), soon = g.s.crepDone && !g.s.crepDone.enter ? this.enterPick(g, pid) : [];
+    return req.options.filter(o => o.card && !o.card.tmp.inciblable && !o.card.tmp.nightInciblable
+      && (p.arena.includes(o.card) || (soon.includes(o.card) && !SAFE_ON_ENTRY.has(o.card.id))));
+  }
+  /** The opposing Locki that would counter the Boîte invisible still to be activated this night. */
+  boxCounter(g, pid) {
+    const o = 1 - pid;
+    const alana = g.visibleArena(pid).some(c => c.id === 'ALANA2' && g.persoCanAct(c)) && !g.usedTonight(pid, 'Boîte invisible');
+    return alana ? g.visibleArena(o).find(c => c.id === 'LOCKI' && g.persoCanAct(c) && !g.usedTonight(o, 'Armure de glace')
+      && !g.selfLocked(c) && !g.isInciblable(c, pid)) ?? null : null;
+  }
+  /**
+   * Boîte invisible: the exposed Perso whose loss costs most. Tempo Temperus: the Locki that would counter the Boîte
+   * invisible, otherwise our Perso of highest Aura.
+   */
+  protect(g, pid, req) {
+    const box = this.boxCands(g, pid, req);
+    if (box?.length) return maxBy(box, o => g.aura(o.card)).id;
+    const lock = req.options.find(o => o.card && o.card === this.boxCounter(g, pid));
+    if (lock) return lock.id;
+    const own = req.options.filter(o => !o.card || o.card.owner === pid);
+    return this.pick(g, own.length ? { ...req, options: own } : req, c => g.aura(c));
+  }
   recruitPick(g, pid, req) { return this.pick(g, req, c => g.def(c).aura - (c.id === 'BORO' ? 10 : 0)); }
-  teleport(g, pid, req) { return this.pick(g, req, c => g.def(c).aura); }
+  teleportGain(g, pid, req, c) {
+    const swapped = req.title.startsWith('Échanger') ? g.fighter(pid) : null; // Sauvé in extremis: this one leaves
+    if (g.s.phase === 'Fin de la nuit') return this.finNuitGain(g, pid, c);
+    let v = this.entryGain(g, pid, c, g.s.night);
+    if (swapped && !sharesName(g.def(swapped), g.def(c))) v -= this.liveEntryValue(g, pid, swapped, g.s.night);
+    else if (!swapped) v += this.denialGain(g, pid, [c], g.s.night);
+    return v - (c.id === 'ISAAK2' ? 0.1 : 0); // Isaak bringing himself back changes nothing
+  }
+  /** A Perso enters the Arena through an effect: best net gain (R40), or nobody if it is optional and useless. */
+  teleport(g, pid, req) {
+    const gain = c => this.teleportGain(g, pid, req, c);
+    if (req.options.some(o => o.id === 'none') && !req.options.some(o => o.card && gain(o.card) > 0)) return 'none';
+    return this.pick(g, req, gain);
+  }
   auraBoost(g, pid, req) { return this.pick(g, req, c => g.aura(c)); }
   swapOwn(g, pid, req) { return this.pick(g, req, c => c.base, false); }
   pics(g, pid) { return g.p(1 - pid).deck.songe.some(id => ['BLESSURE', 'KANINE', 'MOUSTIK'].includes(id)) ? 'discard' : 'draw'; }

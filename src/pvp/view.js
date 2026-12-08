@@ -72,7 +72,11 @@ function cardView(g, viewer, handles, card, visible, { noHandle = false } = {}) 
   };
   // États visibles sur la carte (badges de l'interface)
   const tmp = {};
-  for (const k of ['inciblable', 'protected', 'lockFaceDown']) if (card.tmp?.[k]) tmp[k] = true;
+  for (const k of ['inciblable', 'nightInciblable', 'lockFaceDown', 'cannotFight', 'ownLocked', 'notInControl', 'larbin', 'auraZero', 'flipEndBaston', 'returnEndPhase', 'elvisDue'])
+    if (card.tmp?.[k]) tmp[k] = true;
+  // Tempo : joueur qui a posé la protection (badge différent pour le propriétaire et pour l'adversaire)
+  if (card.tmp?.protected != null) tmp.protected = card.tmp.protected;
+  if (d.type === 'P' && card.tmp && safe(() => g.fanboyLocked(card))) tmp.fanboyLocked = true;
   if (Object.keys(tmp).length) v.tmp = tmp;
   for (const k of ['countered', 'silenced', 'shielded']) if (card[k]) v[k] = true;
   if (card.cap != null) v.cap = card.cap;
@@ -81,6 +85,11 @@ function cardView(g, viewer, handles, card, visible, { noHandle = false } = {}) 
     v.rang = card.zone === 'kicks' ? card.rang ?? null : d.rang;
     v.force = card.zone === 'kicks' && g.s.combat ? safe(() => g.kickForce(card)) : d.force;
     if (card.zone === 'kicks') v.condMet = !!safe(() => g.kickCondMet(card));
+    // Marqueurs continus (Première Flamme, Terrence, Déviation…) : affichés à côté des marqueurs posés
+    if (card.zone === 'kicks' && g.s.combat) {
+      const cont = (safe(() => g.contMarkers(card)) ?? []).filter(m => m.v).map(m => ({ v: m.v, label: m.label ?? null }));
+      if (cont.length) v.cont = cont;
+    }
   }
   if (card.slot != null) v.slot = card.slot;
   return v;

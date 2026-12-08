@@ -50,13 +50,14 @@ export class RemoteView {
     if (!v) return null;
     const c = {
       uid: this.uidFor(v.hidden ? null : v.h), owner: this.P(v.owner), zone: v.zone,
-      markers: (v.markers ?? []).map(m => ({ v: m.v, src: this.P(m.src) })), tmp: { ...(v.tmp ?? {}) },
+      markers: (v.markers ?? []).map(m => ({ v: m.v, src: this.P(m.src) })),
+      tmp: { ...(v.tmp ?? {}), ...(v.tmp?.protected != null ? { protected: this.P(v.tmp.protected) } : {}) },
     };
     if (v.hidden) Object.assign(c, { hidden: true, faceDown: true });
     else Object.assign(c, {
       id: v.id, faceDown: !!v.faceDown, rang: v.rang, slot: v.slot, cap: v.cap,
       countered: !!v.countered, silenced: !!v.silenced, shielded: !!v.shielded,
-      _aura: v.aura, _force: v.force, _kw: v.kw ?? [], _cond: v.condMet,
+      _aura: v.aura, _force: v.force, _kw: v.kw ?? [], _cond: v.condMet, _cont: v.cont ?? [],
     });
     this.byUid.set(c.uid, c);
     return c;
@@ -130,6 +131,9 @@ export class RemoteView {
   keywords(c) { return c?._kw ?? []; }
   kickForce(c) { return c._force ?? CARDS[c.id]?.force ?? 0; }
   kickCondMet(c) { return c._cond !== false; }
+  kickActive(c) { return !c.countered && !c.silenced && this.kickCondMet(c); }
+  fanboyLocked(c) { return !!c.tmp?.fanboyLocked; }
+  contMarkers(c) { return c._cont ?? []; }
   control(pid) { return this.players[pid].control; }
   supportStacks(pid) { return this.players[pid].piles; }
   find(uid) { return this.byUid.get(uid) ?? null; }

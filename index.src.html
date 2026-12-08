@@ -154,7 +154,8 @@ button { font: inherit; color: inherit; }
 
 .card-top { display: flex; justify-content: space-between; align-items: center; min-height: 22px; }
 .badge { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; display: grid; place-items: center; font: 700 12px/1 var(--f-mono); background: var(--fam); color: var(--ink); font-variant-numeric: tabular-nums; }
-.badge.mod { background: var(--dawn); color: var(--dawn-ink); }
+.badge.mod { background: #b9f3cc; color: #000; }
+.card.art .badge.mod { position: absolute; top: 4px; right: 4px; }
 .badge.sup { background: transparent; border: 1px solid var(--fam); color: var(--fam); }
 .rank { font: 400 16px/1 var(--f-display); color: var(--fam); }
 .card-name { font-weight: 800; font-size: 12.5px; line-height: 1.15; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: none; }
@@ -168,7 +169,17 @@ button { font: inherit; color: inherit; }
 .card-kw { display: flex; flex-wrap: wrap; gap: 3px; }
 .card-kw span { font-size: 9px; line-height: 1; padding: 2px 4px; border-radius: 4px; background: color-mix(in srgb, var(--fam) 18%, transparent); color: var(--fg); }
 .card-state { display: flex; flex-wrap: wrap; gap: 3px; }
-.card-state span { font: 700 8.5px/1 var(--f-mono); text-transform: uppercase; letter-spacing: .04em; padding: 2px 4px; border-radius: 3px; background: var(--ink); color: var(--dawn); }
+/* Effets en cours : rouge = bride, bleu = protège, orange = rappel, sombre = neutre (Combattant…) */
+.fx { font: 700 9px/1.1 var(--f-mono); padding: 2px 4px; border-radius: 3px; border: 1px solid rgb(0 0 0 / .35); color: #000; white-space: nowrap; }
+.fx-bad { background: #ffb3b3; } .fx-good { background: #a9d4ff; } .fx-info { background: var(--dawn); }
+.fx-n { background: var(--ink); color: var(--dawn); border-color: transparent; text-transform: uppercase; letter-spacing: .04em; font-size: 8.5px; }
+.card-state .fx { font-size: 8.5px; white-space: normal; }
+.fx-more { display: none; }
+.fx-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
+.counts .fx { align-self: center; font-size: 10px; padding: 3px 6px; }
+.bc-fx { display: grid; gap: 5px; }
+.bc-fx p { margin: 0; font-size: 12px; line-height: 1.35; }
+.bc-fx .fx { margin-right: 6px; font-size: 10px; }
 .card.down { background: repeating-linear-gradient(135deg, var(--panel) 0 6px, var(--panel-2) 6px 12px); opacity: .7; }
 .down-label { font: 700 9px/1 var(--f-mono); color: var(--muted); text-transform: uppercase; margin-top: auto; }
 .card.choosable { cursor: pointer; border-color: var(--dawn); box-shadow: 0 0 0 1px var(--dawn), 0 0 16px color-mix(in srgb, var(--dawn) 35%, transparent); }
@@ -296,6 +307,12 @@ kbd { font: 700 10px/1 var(--f-mono); padding: 2px 4px; border-radius: 4px; bord
 .banner b { font: 400 clamp(28px, 6vw, 46px)/1 var(--f-display); }
 .banner span { font: 500 13px var(--f-mono); color: var(--muted); }
 .banner.good b { color: var(--good); } .banner.bad b { color: var(--bad); } .banner.night b { color: var(--dawn); }
+.redirect { position: fixed; inset: calc(env(safe-area-inset-top, 0px) + 72px) 12px auto; z-index: 27; display: grid; justify-items: center; pointer-events: none; }
+.redirect-box { pointer-events: auto; box-sizing: border-box; width: min(520px, 100%); display: grid; justify-items: center; gap: 10px; padding: 18px 24px; border-radius: 14px; text-align: center; background: var(--panel-2); border: 3px solid var(--bad); box-shadow: 0 16px 50px #000, 0 0 40px -6px var(--bad); animation: redirectIn .35s ease-out; }
+.redirect-box b { font: 400 clamp(22px, 4.5vw, 32px)/1.1 var(--f-display); color: var(--bad); }
+.redirect-box p { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; font-size: 17px; }
+.redirect-box s { color: var(--muted); } .redirect-box i { font-style: normal; } .redirect-box strong { color: var(--dawn); }
+@keyframes redirectIn { from { opacity: 0; transform: scale(.8); } 60% { transform: scale(1.05); } }
 .side { transition: border-color .3s, box-shadow .3s; }
 .side.active { box-shadow: 0 0 0 1px var(--dawn) inset, 0 0 24px -8px var(--dawn); }
 .count { border: 0; cursor: default; font-family: var(--f-body); }
@@ -327,10 +344,13 @@ button.count { cursor: pointer; } button.count:hover { color: var(--fg); backgro
 .card.dim { opacity: .4; filter: saturate(.5); }
 .card.advised { box-shadow: 0 0 0 3px var(--good), 0 0 18px color-mix(in srgb, var(--good) 45%, transparent) !important; }
 .btn.advised { box-shadow: 0 0 0 2px var(--good); }
-.markers { display: flex; flex-wrap: wrap; gap: 3px; }
-.markers span { font: 700 10px/1 var(--f-mono); padding: 2px 4px; border-radius: 4px; }
-.markers .pos { background: color-mix(in srgb, var(--good) 25%, transparent); color: var(--good); }
-.markers .neg { background: color-mix(in srgb, var(--bad) 25%, transparent); color: var(--bad); }
+/* Bonus et malus posés sur la carte, et Combo activé : au milieu de la carte */
+.card-center { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); display: grid; justify-items: center; gap: 4px; pointer-events: none; z-index: 1; }
+.markers { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.markers span, .combo-big { font: 700 11px/1 var(--f-mono); padding: 3px 4px; border-radius: 4px; color: #000; box-shadow: 0 1px 4px rgb(0 0 0 / .45); }
+.combo-big { font-size: 22px; padding: 4px 7px; border-radius: 6px; }
+.markers .pos, .combo-big.pos { background: #a9d4ff; }
+.markers .neg, .combo-big.neg { background: #ffb3b3; }
 .card-hint { margin-top: auto; font: 700 10px/1.2 var(--f-mono); color: var(--dawn); }
 .new-dot { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--dawn); box-shadow: 0 0 8px var(--dawn); }
 .card.drawn { animation: cardIn .4s ease-out; }

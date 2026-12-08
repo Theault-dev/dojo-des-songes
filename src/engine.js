@@ -35,19 +35,28 @@ export function comboSatisfied(required, ranks) {
 /** Deux zones de Soutien : on peut empiler n'importe quel Soutien par-dessus un autre (règles v1.1). */
 export const SUPPORT_SLOTS = 2;
 
+/**
+ * Configuration d'un rapport pour le rejouer : ceux d'avant le mulligan unique ont fait deux mulligans, ceux d'avant
+ * la fenêtre du Crépuscule adverse ne la proposaient pas.
+ */
+export const reportConfig = rep => ({ mulligan: 'split', oppCrep: false, ...rep.config });
+
 export class GameOver extends Error {}
 
 const NIGHT_TMP = ['nightAura', 'protected', 'notInControl', 'cannotFight', 'nightKw', 'nightInciblable', 'auraZero', 'ownLocked'];
 
 export class Game {
   /** decks : deux objets { id, name, lieu, groupe: [ids], songe: [ids] } */
-  constructor({ decks, names, agents, seed = Date.now(), onUpdate = () => {}, onEvent = () => {}, first = null, trace = false }) {
+  constructor({ decks, names, agents, seed = Date.now(), onUpdate = () => {}, onEvent = () => {}, first = null, trace = false, mulligan = 'joint', oppCrep = true }) {
     this.onEvent = onEvent;
     this.traceOn = trace; // suivi de diagnostic (hors journal) : coupé dans les mondes simulés
     this.firstChoice = first;
     this.rand = mulberry32(seed);
     // De quoi rejouer la partie à l'identique (bot Expert) : configuration + réponses données
-    this.config = { decks, seed, first };
+    // `mulligan` : 'joint' (Persos et Songe en une seule décision) ; 'split' rejoue les rapports d'avant (deux décisions)
+    // `oppCrep` : capacités « Pendant le Crépuscule de votre choix » proposées pendant le Crépuscule adverse ; false
+    // rejoue les rapports d'avant
+    this.config = { decks, seed, first, mulligan, oppCrep };
     this.uidSeq = 0;
     this.agents = agents;
     this.onUpdate = onUpdate;
@@ -163,9 +172,12 @@ export class Game {
     }
   }
 
-  /** Rapport de diagnostic : de quoi rejouer la partie (configuration + réponses) et la lire (suivi + journal). */
+  /**
+   * Rapport de diagnostic : de quoi rejouer la partie (configuration + réponses) et la lire (suivi + journal).
+   * `bot` (posé par l'interface) : niveau du bot et connaissance de la decklist, pour rejouer ses recherches à l'identique.
+   */
   report() {
-    return { v: 1, config: this.config, answers: this.s.answers, result: this.s.result, trace: this.s.trace, log: this.s.log.map(l => `N${l.night} ${l.text}`) };
+    return { v: 1, config: this.config, ...(this.botInfo && { bot: this.botInfo }), answers: this.s.answers, result: this.s.result, trace: this.s.trace, log: this.s.log.map(l => `N${l.night} ${l.text}`) };
   }
 
   /** Demande une décision. `options` = [{id, label, card?}] ; renvoie un id (ou un tableau si multi). */
@@ -218,7 +230,11 @@ export class Game {
   }
 
   // ── Mouvements de cartes ──────────────────────────────────
+  /**
+   * `seenBy` (players): this card of a pile was shown, so its place is known until it moves or the pile is shuffled.
+   */
   remove(card) {
+    delete card.seenBy;
     if (card.zone === 'kicks') {
       const sd = this.s.combat?.sides[card.owner];
       if (sd) sd.kicks = sd.kicks.filter(k => k !== card);
@@ -249,12 +265,21 @@ export class Game {
     while (this.queue.length) await this.queue.shift()();
   }
 
-  /** Vrai si un effet de `by` ne peut pas déplacer ce Perso (Tempo Temperus). */
+  /**
+   * Vrai si un effet de `by` ne peut pas déplacer ce Perso. Tempo Temperus (`tmp.protected` = joueur qui l'a posée) :
+   * seuls les effets de ce joueur peuvent encore le renvoyer, l'exiler ou l'échanger. Posée sur un Perso adverse, elle
+   * bloque donc les effets de son propriétaire (Locki ne peut plus s'exiler pour contrer).
+   */
   isProtected(card, by) {
-    if (by == null || by === card.owner || !card.tmp.protected) return false;
+    const t = card.tmp.protected;
+    if (by == null || t == null || by === t) return false;
     this.log(`${this.label(card)} est protégé par Tempo Temperus.`, card.owner);
     return true;
   }
+  /** Tempo Temperus de l'adversaire : son propriétaire ne peut plus le renvoyer, l'exiler ni l'échanger. */
+  tempoLocked(card) { const t = card.tmp.protected; return t != null && t !== card.owner; }
+  /** Un effet de son propriétaire ne peut pas faire partir ce Perso (Fan Boy, ou Tempo Temperus adverse). */
+  selfLocked(card) { return this.fanboyLocked(card) || this.tempoLocked(card); }
 
   underGroupe(card, by) {
     if (this.isProtected(card, by)) return false;
@@ -274,8 +299,8 @@ export class Game {
    */
   exile(card, by, { self = false, ownCost = false } = {}) {
     // Le mot-clé « Flocons » reste, mais l'effet d'En mission pour la Reine exige le Soutien visible
-    if (self && this.hasKw(card, 'FLOCONS') && this.hasSupport(card.owner, 'EN_MISSION')) return this.underGroupe(card, null);
-    if (this.isProtected(card, by)) return false;
+    if (self && this.hasKw(card, 'FLOCONS') && this.hasSupport(card.owner, 'EN_MISSION')) return this.underGroupe(card, card.owner);
+    if (this.isProtected(card, self ? card.owner : by)) return false;
     this.put(card, 'exil');
     this.log(`${this.label(card)} est exilé.`, card.owner);
     if (card.id === 'ALANA_HUAM' && !ownCost) this.queue.push(() => FX.onAlanaHuamExiled(this, card.owner, card));
@@ -289,6 +314,7 @@ export class Game {
   discard(card) { this.put(card, 'fosse'); }
 
   shuffle(arr) {
+    for (const c of arr) delete c.seenBy;
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(this.rand() * (i + 1));
       [arr[i], arr[j]] = [arr[j], arr[i]];
@@ -303,6 +329,7 @@ export class Game {
     for (let i = 0; i < n; i++) {
       if (!p.songe.length) { this.reshuffle(pid); break; }
       const c = p.songe.pop();
+      delete c.seenBy;
       c.zone = 'hand';
       p.hand.push(c);
       drawn++;
@@ -404,9 +431,9 @@ export class Game {
    * « une fois par nuit ». Contré, il n'annule rien mais son coût reste payé ; on peut alors en tenter un autre.
    * `o.passive` : capacité déjà activée à la pose du Kick (sa fenêtre de réponse a eu lieu).
    */
-  async offerCounter(pid, ev) {
+  async offerCounter(pid, ev, only = null) {
     for (;;) {
-      const opts = FX.counterOptions(this, pid, ev);
+      const opts = FX.counterOptions(this, pid, ev).filter(o => !only || only(o));
       // Partie à distance : sans contre possible, l'agent peut marquer un temps (sinon l'adversaire
       // devinerait à la durée de l'attente que l'on avait un contre en main)
       if (!opts.length) { await this.agents[pid].noCounter?.(this, pid, ev); return false; }
@@ -540,12 +567,12 @@ export class Game {
   lastKick(pid) { const ks = this.ownKicks(pid); return ks[ks.length - 1] ?? null; }
 
   /** Le combattant remplit la condition de mot-clé du Kick. */
-  kickCondMet(k) {
+  kickCondMet(k, fighterKw = null) {
     const d = this.def(k);
     if (d.kw.includes('BASE')) return true;
     const f = this.fighter(k.owner);
     if (!f) return false;
-    const kw = this.keywords(f);
+    const kw = fighterKw ?? this.keywords(f);
     return d.kw.some(x => kw.includes(x));
   }
   kickActive(k) { return !k.countered && !k.silenced && this.kickCondMet(k); }
@@ -569,7 +596,9 @@ export class Game {
    * Marqueurs [+X] « continus » d'un Kick : ceux du texte officiel qui s'appliquent « tant que » une condition
    * dure (Première Flamme, Boule de Feu, Fureur du dragon, Virtuosité, Déviation sonique adverse, effets de
    * combat des Persos, et le marqueur propre du Kick). Calculés à la volée, à leur valeur du moment.
-   * Renvoie [{ v, label }].
+   * Renvoie [{ v, label, src, key }] : `src` est le joueur dont la capacité donne le marqueur, `key` sa source (le
+   * Kick qui le donne, l'effet de Perso, ou 'own' pour le [+X] du texte du Kick). Ceux que Fukmi ou Sonic 3 ont
+   * retirés ne reviennent pas de ce combat (voir `stripContinuous`).
    */
   contMarkers(k) {
     const c = this.s.combat, sd = c.sides[k.owner], os = c.sides[this.other(k.owner)];
@@ -577,27 +606,40 @@ export class Game {
     let boules = 0, fureurs = 0, virt = false;
     for (const kk of sd.kicks) {
       if (!this.kickActive(kk)) continue;
-      if (kk.id === 'PREMIERE_FLAMME' && d.kw.includes('FEU')) out.push({ v: 1, label: this.def(kk).name });
-      if (kk.id === 'BOULE_FEU' && boules < 2) { boules++; if (k.rang === 'M') out.push({ v: 1, label: this.def(kk).name }); }
-      if (kk.id === 'FUREUR' && fureurs < 2) { fureurs++; if (this.isInciblable(k, this.other(k.owner))) out.push({ v: 1, label: this.def(kk).name }); }
-      if (kk.id === 'VIRTUOSITE' && kk.virtRank && !virt) { virt = true; if (k.rang === kk.virtRank) out.push({ v: 2, label: this.def(kk).name }); }
+      if (kk.id === 'PREMIERE_FLAMME' && d.kw.includes('FEU')) out.push({ v: 1, label: this.def(kk).name, key: kk.uid });
+      if (kk.id === 'BOULE_FEU' && boules < 2) { boules++; if (k.rang === 'M') out.push({ v: 1, label: this.def(kk).name, key: kk.uid }); }
+      if (kk.id === 'FUREUR' && fureurs < 2) { fureurs++; if (this.isInciblable(k, this.other(k.owner))) out.push({ v: 1, label: this.def(kk).name, key: kk.uid }); }
+      if (kk.id === 'VIRTUOSITE' && kk.virtRank && !virt) { virt = true; if (k.rang === kk.virtRank) out.push({ v: 2, label: this.def(kk).name, key: kk.uid }); }
     }
     // Déviation sonique adverse : les Kicks du Rang ciblé reçoivent −1 (2 activations max)
     let devs = 0;
     for (const kk of os.kicks) {
       if (kk.id !== 'DEVIATION' || !this.kickActive(kk) || !kk.devRank || devs >= 2) continue;
       devs++;
-      if (k.rang === kk.devRank) out.push({ v: -1, label: this.def(kk).name });
+      if (k.rang === kk.devRank) out.push({ v: -1, label: this.def(kk).name, src: this.other(k.owner), key: kk.uid });
     }
     // Marqueur propre du Kick (Libérer son potentiel, Blocage, Piège incendiaire…)
     const own = this.liveMarker(k);
-    if (own) out.push({ v: own, label: this.def(k).name });
+    if (own) out.push({ v: own, label: this.def(k).name, key: 'own' });
     // Effets de combat des Persos (Epony, Terrence, Maniac, Angélito…)
     for (const e of sd.effects) {
-      if (e.rang && k.rang === e.rang) out.push({ v: e.v, label: e.label });
-      if (e.kws && d.kw.some(w => e.kws.includes(w))) out.push({ v: e.v, label: e.label });
+      if (e.rang && k.rang === e.rang) out.push({ v: e.v, label: e.label, key: e });
+      if (e.kws && d.kw.some(w => e.kws.includes(w))) out.push({ v: e.v, label: e.label, key: e });
     }
-    return out;
+    for (const m of out) m.src ??= k.owner; // tout le reste vient des cartes du joueur du Kick
+    const st = k.tmp.stripped;
+    return st?.combat === c ? out.filter(m => !st.keys.has(m.key)) : out;
+  }
+
+  /**
+   * Fukmi, Sonic 3 : retire à la carte `k` les marqueurs continus d'origine adverse (vue de `pid`). Un [+X] est un
+   * marqueur : il saute pour le reste du combat, même si X varie ensuite (Blocage, Libérer) ou si sa condition se
+   * remplit de nouveau. Seuls ceux qui valent autre chose que 0 sont retirés (R68) ; une source apparue ensuite
+   * (nouvelle Première Flamme) donne bien son marqueur.
+   */
+  stripContinuous(k, pid) {
+    const c = this.s.combat, st = k.tmp.stripped?.combat === c ? k.tmp.stripped : (k.tmp.stripped = { combat: c, keys: new Set() });
+    for (const m of this.contMarkers(k)) if (m.src === this.other(pid) && m.v) st.keys.add(m.key);
   }
 
   /** Force globale d'un Kick posé. */
@@ -639,7 +681,7 @@ export class Game {
       }
       case 'BLOCAGE': return Math.min(3, os.realPosed);
       case 'ATTAQUE_TITANS': return Math.min(3, this.damageCardsVisible());
-      case 'ETALE': return sd.realPosed < sd.max ? 3 : 0;
+      case 'ETALE': return fk && sd.realPosed < this.aura(fk) ? 3 : 0; // the fighter's Aura, not the Kick limit (Isaak, Shun)
       case 'FOU_RAGE': {
         const ranks = sd.kicks.map(x => x.rang).filter(r => r);
         return ranks.some((r, i) => ranks.indexOf(r) !== i) ? 2 : 0;
@@ -687,11 +729,11 @@ export class Game {
       [...persos, ...songe].forEach(c => { c.zone = 'hand'; p.hand.push(c); });
     }
     this.log(`${this.pname(this.s.first)} commence (premier Crépuscule et première Baston).`);
-    // R69/R70 : deux mulligans partiels (Songe puis Persos) ; le premier joueur fait les deux, puis l'adversaire
+    // R69/R70 : un seul mulligan pour les 10 cartes (3 Persos + 7 du Songe) ; le premier joueur, puis l'adversaire
     this.s.phase = 'Mulligan';
     for (const pid of [this.s.first, this.other(this.s.first)]) {
-      await this.mulligan(pid, false);
-      await this.mulligan(pid, true);
+      if (this.config.mulligan === 'split') { await this.mulligan(pid, false); await this.mulligan(pid, true); }
+      else await this.jointMulligan(pid);
     }
     for (const pid of [0, 1]) {
       const p = this.p(pid);
@@ -702,21 +744,40 @@ export class Game {
   }
 
   /**
-   * Mulligan partiel (R69) : les Persos (3 cartes) ou le Songe (7 cartes) de la Main.
-   * Les cartes choisies retournent sous leur pile dans l'ordre où le joueur les a désignées (la première
-   * passe sous la pile en premier, la dernière se retrouve tout en bas), puis on repioche. L'adversaire
-   * ne voit que le nombre de cartes remises (R53).
+   * Mulligan (R69) : les 10 cartes de la Main (3 Persos + 7 du Songe) en une seule décision. Chaque carte
+   * choisie retourne sous sa pile (Persos sous le Groupe, autres sous le Songe) dans l'ordre où le joueur
+   * l'a désignée parmi celles de cette pile, puis on repioche le Songe, ensuite le Groupe.
+   */
+  async jointMulligan(pid) {
+    const p = this.p(pid);
+    if (!p.hand.length) return;
+    const back = await this.chooseCards(pid, 'mulligan', 'Mulligan : choisissez, dans l\'ordre, les cartes à remettre sous leur pile (aucune pour garder)',
+      [...p.hand], 0, p.hand.length, { ctx: { zone: 'both' } });
+    for (const persos of [false, true]) this.mulliganBack(pid, persos, back.filter(c => (this.def(c).type === 'P') === persos));
+  }
+
+  /**
+   * Mulligan partiel des anciens rapports ('split') : les Persos (3 cartes) ou le Songe (7 cartes) de la Main.
    */
   async mulligan(pid, persos) {
     const p = this.p(pid);
-    const isP = c => (this.def(c).type === 'P') === persos;
-    const pile = persos ? 'groupe' : 'songe', want = persos ? 3 : HAND_DRAW;
-    const cards = p.hand.filter(isP);
+    const cards = p.hand.filter(c => (this.def(c).type === 'P') === persos);
     if (!cards.length) return;
     const title = persos
       ? 'Mulligan des Persos : choisissez, dans l\'ordre, les cartes à remettre sous le Groupe (aucune pour garder)'
       : 'Mulligan du Songe : choisissez, dans l\'ordre, les cartes à remettre sous le Songe (aucune pour garder)';
-    const back = await this.chooseCards(pid, 'mulligan', title, cards, 0, cards.length, { ctx: { zone: pile } });
+    this.mulliganBack(pid, persos, await this.chooseCards(pid, 'mulligan', title, cards, 0, cards.length, { ctx: { zone: persos ? 'groupe' : 'songe' } }));
+  }
+
+  /**
+   * Les cartes `back` retournent sous leur pile dans l'ordre où le joueur les a désignées (la première passe
+   * sous la pile en premier, la dernière se retrouve tout en bas), puis on repioche. L'adversaire ne voit que
+   * le nombre de cartes remises (R53).
+   */
+  mulliganBack(pid, persos, back) {
+    const p = this.p(pid);
+    const isP = c => (this.def(c).type === 'P') === persos;
+    const pile = persos ? 'groupe' : 'songe', want = persos ? 3 : HAND_DRAW;
     if (!back.length) return;
     for (const c of back) this.put(c, pile, { bottom: true });
     while (p.hand.filter(isP).length < want && p[pile].length) { const c = p[pile].pop(); c.zone = 'hand'; p.hand.push(c); }
@@ -777,6 +838,7 @@ export class Game {
       this.log(`${p.name} ne fait qu'une action obligatoire (Fulguro Flash).`, pid);
     } else { flip(); recruit(); draw(); }
     await this.uniqueNames(pid);
+    await this.oppCrepWindow(pid);
 
     this.s.crepDone = { enter: false, support: false };
     for (let guard = 0; guard < 40; guard++) {
@@ -795,8 +857,27 @@ export class Game {
       else if (ans === 'support') { done.support = true; await this.supportAction(pid); }
       else if (ans.startsWith('act:')) await acts[+ans.slice(4)].run();
       await this.flush();
+      await this.oppCrepWindow(pid);
     }
     await this.endPhase();
+  }
+
+  /**
+   * Pendant le Crépuscule de `pid`, après ses actions obligatoires puis après chacune de ses actions : l'adversaire
+   * peut activer ses capacités « Pendant le Crépuscule de votre choix » (Violetta, Tempo, Austin…).
+   */
+  async oppCrepWindow(pid) {
+    if (!this.config.oppCrep) return;
+    const o = this.other(pid);
+    for (let guard = 0; guard < 10; guard++) {
+      const acts = FX.actionsFor(this, o, 'crepuscule');
+      if (!acts.length) return;
+      const ans = await this.chooseOption(o, 'window:crepuscule', `Crépuscule de ${this.pname(pid)} : activer une capacité ?`, [
+        ...acts.map((x, i) => ({ id: `act:${i}`, label: x.label, card: x.card, lieuIndex: x.lieuIndex, action: true, blocked: x.blocked })), { id: 'pass', label: 'Continuer' }]);
+      if (ans === 'pass') return;
+      await acts[+ans.slice(4)].run();
+      await this.flush();
+    }
   }
 
   async enterArenaAction(pid) {
@@ -885,7 +966,7 @@ export class Game {
     if (mine.length && theirs.length) {
       const f = await this.chooseCard(pid, 'bastonFighter', 'Baston : choisissez votre combattant (ou passez)', mine, { optional: true });
       if (f) {
-        const t = await this.chooseCard(pid, 'bastonTarget', 'Choisissez le combattant adverse', this.targetCandidates(pid));
+        const t = await this.chooseCard(pid, 'bastonTarget', 'Choisissez le combattant adverse', this.targetCandidates(pid), { ctx: { fighter: f.uid } });
         await this.runCombat(pid, f, t);
         launched = true;
       } else this.log(`${p.name} passe sa Baston.`, pid);
@@ -997,6 +1078,8 @@ export class Game {
     c.stage = 'Fin du combat';
     await FX.endOfCombatTriggers(this, att);
     await this.window('finCombat', [att, def]);
+    // Tie (3.2): the 2nd damage resolves even if the 1st one flips or removes the fighter, so its keywords are kept
+    if (pa === pb) c.tieKw = Object.fromEntries(winners.map(w => [w, this.keywords(this.fighter(w))]));
     for (const w of winners) await this.damageStep(w, pa === pb);
     await FX.afterDamageTriggers(this, att);
 
@@ -1123,7 +1206,9 @@ export class Game {
     const ev = { kind: 'damage', by: w, label: dmg.label, dmgId: dmg.id, target };
     // Debordman : contre le dégât et s'exile à la place (obligatoire, une fois par nuit, contrable)
     const key = target && this.def(target).sub;
-    if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key)) {
+    if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key) && !this.tempoLocked(target)) {
+      // Les Kicks contrent d'abord (Sauvé de justesse) : Debordman ne s'exile que si le dégât passe encore
+      if (await this.offerCounter(l, ev, o => this.def(o.card).type === 'K')) return;
       this.markUsed(l, key);
       this.log('Debordman contre le dégât.', l);
       const label = this.label(target);

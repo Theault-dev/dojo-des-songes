@@ -12,6 +12,19 @@ const opp = pid => 1 - pid;
 const nonBaseKicks = (g, pid) => g.ownKicks(pid).filter(k => !g.isBase(k));
 const kwKicks = (g, pid, kw) => g.ownKicks(pid).filter(k => g.kickHasKw(k, kw));
 const allKicks = g => [...g.ownKicks(0), ...g.ownKicks(1)];
+/** Marqueurs non nuls d'un Kick obtenus grâce aux capacités de l'adversaire de `pid`, posés ou continus (Fukmi, Sonic 3). */
+export const adverseMarkers = (g, pid, k) => [...k.markers, ...g.contMarkers(k)].filter(m => m.src === opp(pid) && m.v);
+/** Ce que `pid` gagne en Force relative à retirer les marqueurs adverses de `k`. */
+export const stripGain = (g, pid, k) => adverseMarkers(g, pid, k).reduce((a, m) => a + (k.owner === pid ? -m.v : m.v), 0);
+/** Retire à un Kick ciblé tous les marqueurs adverses, posés ou continus, pour le reste du combat. */
+async function stripAdverse(g, pid, title) {
+  const cands = allKicks(g).filter(k => adverseMarkers(g, pid, k).length);
+  const k = cands.length ? await g.target(pid, cands, title) : null;
+  if (!k) return;
+  k.markers = k.markers.filter(m => m.src !== opp(pid));
+  g.log(`${g.label(k)} perd ses marqueurs adverses.`, pid);
+  g.stripContinuous(k, pid);
+}
 const sharesKw = (g, k, card) => { const kw = g.keywords(card); return g.def(k).kw.some(w => kw.includes(w)); };
 
 async function boostOne(g, pid, cards, v, title) {
@@ -31,7 +44,7 @@ async function provoc(g, pid) {
   if (!mine.length || !theirs.length) { g.log("Provoc' impossible.", pid); return; }
   g.p(pid).provocUsed = true;
   const a = await g.chooseCard(pid, 'provocFighter', "Provoc' : votre Perso « Titan »", mine);
-  const b = await g.chooseCard(pid, 'provocTarget', "Provoc' : le Perso adverse", theirs);
+  const b = await g.chooseCard(pid, 'provocTarget', "Provoc' : le Perso adverse", theirs, { ctx: { fighter: a.uid } });
   await g.runCombat(pid, a, b, { provoc: true });
 }
 const provocBlocked = (g, pid) => {
@@ -46,8 +59,10 @@ async function fetchKeyword(g, pid, kw, selfName) {
   const p = g.p(pid);
   const ok = c => g.def(c).kw.includes(kw) && g.def(c).name !== selfName;
   const where = { songe: 'Songe', groupe: 'Groupe', reserve: 'Réserve' };
-  // Une carte par nom et par zone, pour que le joueur choisisse aussi l'endroit
-  const cands = [...new Map(['songe', 'groupe', 'reserve'].flatMap(z => p[z].filter(ok)).map(c => [`${c.id}@${c.zone}`, c])).values()];
+  // Une carte par nom et par zone, pour que le joueur choisisse aussi l'endroit ; dans le Groupe, chaque exemplaire
+  // (à la suite) : celui que l'on recrute change l'ordre dans lequel viendront les autres
+  const uniq = [...new Map(['songe', 'groupe', 'reserve'].flatMap(z => p[z].filter(ok)).map(c => [`${c.id}@${c.zone}`, c])).values()];
+  const cands = [...uniq, ...p.groupe.filter(c => ok(c) && !uniq.includes(c))];
   if (!cands.length) { g.log(`Aucune carte « ${kw.toLowerCase()} » à prendre.`, pid); return; }
   const id = await g.chooseOption(pid, 'search', `Carte « ${kw.toLowerCase()} » à prendre (Songe, Groupe ou Réserve)`,
     cands.map(c => ({ id: c.uid, label: `${g.label(c)} — ${where[c.zone]}`, card: c })));
@@ -87,7 +102,8 @@ export function felinValues(g, pid, k) { return FELIN_KICKS[k.id]?.(g, pid) ?? n
 // ── Actions activables (fenêtres) ────────────────────────────
 // window : crepuscule | combatStart | combat | denouement | finCombat | finBaston | aurore | finNuit (ou un tableau)
 // once   : 'night' (par nom de capacité) | 'combat'
-// selfMove : la capacité renvoie, exile ou retourne le Perso lui-même (bloquée par Fan Boy)
+// selfMove : la capacité renvoie, exile ou retourne le Perso lui-même (bloquée par Fan Boy) ; 'flip' : elle le retourne
+// seulement (un Tempo Temperus adverse, qui interdit renvoi, exil et échange, ne la bloque pas)
 const IN_COMBAT = ['combatStart', 'combat', 'denouement', 'finCombat'];
 export const PERSO_ACTIONS = {
   NEIL1: { window: 'combat', once: 'night', selfMove: true,
@@ -101,7 +117,7 @@ export const PERSO_ACTIONS = {
         if (k) g.addMarker(k, g.kickForce(k), pid);
       });
     } },
-  CHARLY1: { window: 'combat', once: 'night', selfMove: true,
+  CHARLY1: { window: 'combat', once: 'night', selfMove: 'flip',
     can: (g, pid, c) => !g.isFighter(c),
     blocked: (g, pid) => (g.ownKicks(pid).some(k => k.rang === 'B') ? null : 'aucun Kick B posé'),
     run: async (g, pid, c) => {
@@ -133,7 +149,7 @@ export const PERSO_ACTIONS = {
     run: async (g, pid, c) => g.activate(pid, c, 'Conseiller des rois', () => { g.side(pid).comboExtra += 3; g.log('Bonus Combo +3.', pid); }) },
   TERRENCE1: { window: 'combat', once: 'night',
     run: async (g, pid, c) => g.activate(pid, c, 'Motiver les autres', () => g.side(pid).effects.push({ rang: '★', v: 1, label: 'Motiver les autres' })) },
-  SABBA: { window: 'combat', once: 'night', selfMove: true,
+  SABBA: { window: 'combat', once: 'night', selfMove: 'flip',
     run: async (g, pid, c) => {
       c.tmp.flipEndBaston = true; // « Si vous avez activé cette capacité » : même si elle est contrée
       await g.activate(pid, c, 'Élu du pinceau', async () => {
@@ -162,7 +178,7 @@ export const PERSO_ACTIONS = {
     can: (g, pid, c) => !g.isFighter(c),
     blocked: (g, pid) => (!g.ownKicks(pid).length ? 'aucun Kick posé' : !g.ownKicks(opp(pid)).length ? 'aucun Kick adverse posé' : null),
     run: async (g, pid, c) => {
-      g.toReserve(c, null);
+      g.toReserve(c, pid);
       await g.activate(pid, c, 'Immobilisation', async () => {
         const theirs = await g.target(pid, g.ownKicks(opp(pid)), 'Kick adverse');
         const mine = await g.chooseCard(pid, 'swapOwn', 'Votre Kick', g.ownKicks(pid));
@@ -172,15 +188,11 @@ export const PERSO_ACTIONS = {
         }
       });
     } },
-  FUKMI: { window: 'combat', once: 'night', selfMove: true,
-    blocked: (g, pid) => (allKicks(g).some(k => k.markers.some(m => m.src === opp(pid))) ? null : 'aucun marqueur adverse à retirer'),
+  FUKMI: { window: 'combat', once: 'night', selfMove: 'flip',
+    blocked: (g, pid) => (allKicks(g).some(k => adverseMarkers(g, pid, k).length) ? null : 'aucun marqueur adverse à retirer'),
     run: async (g, pid, c) => {
       c.tmp.flipEndBaston = true; // « Si vous activez cette capacité » : même si elle est contrée
-      await g.activate(pid, c, 'Absorber la douleur', async () => {
-        const cands = allKicks(g).filter(k => k.markers.some(m => m.src === opp(pid)));
-        const k = await g.target(pid, cands, 'Carte dont retirer les marqueurs adverses');
-        if (k) { k.markers = k.markers.filter(m => m.src !== opp(pid)); g.log(`${g.label(k)} perd ses marqueurs adverses.`, pid); }
-      });
+      await g.activate(pid, c, 'Absorber la douleur', () => stripAdverse(g, pid, 'Carte dont retirer les marqueurs adverses'));
     } },
   CELESTE2: { window: 'combat', once: 'night',
     can: (g, pid, c) => g.isFighter(c),
@@ -209,7 +221,7 @@ export const PERSO_ACTIONS = {
     can: (g, pid, c) => g.isFighter(c),
     blocked: (g, pid, c) => (g.ownKicks(pid).some(k => sharesKw(g, k, c)) ? null : 'aucun Kick partageant un mot-clé avec Shaka'),
     run: async (g, pid, c) => g.activate(pid, c, 'Silver Two', () => g.ownKicks(pid).filter(k => sharesKw(g, k, c)).forEach(k => g.addMarker(k, 1, pid))) },
-  FLAM2: { window: 'combat', once: 'night', selfMove: true,
+  FLAM2: { window: 'combat', once: 'night', selfMove: 'flip',
     can: (g, pid, c) => !g.isFighter(c),
     blocked: () => null,
     run: async (g, pid, c) => {
@@ -221,7 +233,7 @@ export const PERSO_ACTIONS = {
         g.log(`${g.label(k)} devient de Rang ${k.rang}.`, pid);
       });
     } },
-  GERIKO2: { window: 'combat', once: 'night', selfMove: true,
+  GERIKO2: { window: 'combat', once: 'night', selfMove: 'flip',
     run: async (g, pid, c) => {
       c.tmp.flipEndBaston = true; // « Si vous avez activé cette capacité » : même si elle est contrée
       await g.activate(pid, c, 'Dragon loyal', () => {
@@ -233,7 +245,7 @@ export const PERSO_ACTIONS = {
     can: (g, pid, c) => !g.isFighter(c) && g.hasKw(g.fighter(pid), 'INDOMPTABLES'),
     blocked: (g, pid) => (!g.p(pid).hand.length ? 'aucune carte à défausser' : !nonBaseKicks(g, pid).length ? 'aucun Kick non « Base » posé' : null),
     run: async (g, pid, c) => {
-      g.toReserve(c, null);
+      g.toReserve(c, pid);
       // R49/R55 : le coût (défausse) est payé même si la capacité est contrée
       const out = await g.chooseCard(pid, 'discardOwn', 'Carte à défausser (sa Force devient le bonus)', g.p(pid).hand);
       let x = 0;
@@ -256,7 +268,7 @@ export const PERSO_ACTIONS = {
       }, { felin: { values } });
     } },
   // Crépuscule (le vôtre)
-  BORO: { window: 'crepuscule', once: 'night', selfMove: true,
+  BORO: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     run: async (g, pid, c) => {
       g.exile(c, null, { self: true });
       await g.activate(pid, c, 'Chute de température', async () => {
@@ -273,9 +285,9 @@ export const PERSO_ACTIONS = {
   SEALVIA1: { window: 'crepuscule', once: 'night',
     blocked: (g, pid) => (g.p(pid).groupe.length ? null : 'Groupe vide'),
     run: async (g, pid, c) => g.activate(pid, c, 'Je suis ton nouveau boss', () => g.recruit(pid)) },
-  ISAAK2: { window: 'crepuscule', once: 'night', selfMove: true,
+  ISAAK2: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     run: async (g, pid, c) => {
-      g.underGroupe(c, null);
+      g.underGroupe(c, pid);
       await g.activate(pid, c, 'Téléportation', async () => {
         // R63 : Isaak, renvoyé sous le Groupe, peut se choisir lui-même
         const cands = teleportCands(g, pid);
@@ -307,9 +319,9 @@ export const PERSO_ACTIONS = {
         if (ans !== 'accept') await g.searchSonge(pid, d => d.kw.includes('FÉLIN'), 'Carte « Félin » à prendre');
       }, { felin: { values } });
     } },
-  SAVANE2: { window: 'crepuscule', once: 'night',
+  SAVANE2: { window: 'crepuscule', once: 'night', anyCrep: true,
     run: async (g, pid, c) => g.activate(pid, c, 'Fishmaker', () => fetchKeyword(g, pid, 'POISSON', 'Savane')) },
-  EVE2: { window: 'crepuscule', once: 'night',
+  EVE2: { window: 'crepuscule', once: 'night', anyCrep: true,
     run: async (g, pid, c) => g.activate(pid, c, 'Invocatrice des motifs', () => fetchKeyword(g, pid, 'MOTIF', 'Ève')) },
   ALANA2: { window: 'crepuscule', once: 'night',
     run: async (g, pid, c) => g.activate(pid, c, 'Boîte invisible', async () => {
@@ -336,7 +348,7 @@ export const PERSO_ACTIONS = {
       const t = await g.target(pid, g.visibleArena(opp(pid)), 'Perso adverse à surveiller');
       if (t) { t.tmp.fanboyBy = pid; g.log(`${g.label(t)} ne peut plus se renvoyer, s’exiler ni se retourner par sa capacité.`, pid); }
     }) },
-  VIOLETTA: { window: 'crepuscule', once: 'night', selfMove: true,
+  VIOLETTA: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     blocked: (g, pid) => (g.p(opp(pid)).reserve.length ? null : 'la Réserve adverse est vide'),
     run: async (g, pid, c) => {
       g.exile(c, null, { self: true });
@@ -345,7 +357,7 @@ export const PERSO_ACTIONS = {
         if (t) { t.tmp.nightAura = (t.tmp.nightAura || 0) + 1; g.log(`${g.label(t)} reçoit +1 d'Aura tant qu'il reste dans la Réserve.`, pid); }
       });
     } },
-  AUSTIN: { window: 'crepuscule', once: 'night', selfMove: true,
+  AUSTIN: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     blocked: (g, pid) => (g.p(pid).reserve.some(x => !x.faceDown && g.aura(x) <= g.s.night + 1) ? null : 'aucun Perso éligible dans la Réserve'),
     run: async (g, pid, c) => {
       const cands = g.p(pid).reserve.filter(x => !x.faceDown && g.aura(x) <= g.s.night + 1);
@@ -357,12 +369,25 @@ export const PERSO_ACTIONS = {
         if (pick.zone === 'arena') { pick.tmp.notInControl = true; pick.tmp.ownLocked = true; }
       });
     } },
-  DEBORDMAN: { window: 'crepuscule', once: 'night', selfMove: true,
+  DEBORDMAN: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     run: async (g, pid, c) => {
       g.exile(c, null, { self: true });
-      await g.activate(pid, c, 'Vous êtes pas prêts !', () => {
-        g.s.crepDone = { enter: false, support: false };
+      await g.activate(pid, c, 'Vous êtes pas prêts !', async () => {
         g.log("Vous pouvez refaire « Entrer dans l'Arène » et « Soutenir ».", pid);
+        if (g.s.active === pid) { g.s.crepDone = { enter: false, support: false }; return; }
+        // Crépuscule adverse : les deux actions se refont tout de suite, chacune une fois
+        const done = { enter: false, support: false }, p = g.p(pid);
+        for (let guard = 0; guard < 3; guard++) {
+          const opts = [];
+          if (!done.enter && p.reserve.some(x => !x.faceDown && g.aura(x) <= g.s.night)) opts.push({ id: 'enter', label: "Entrer dans l'Arène" });
+          if (!done.support && p.hand.some(x => g.def(x).type === 'S')) opts.push({ id: 'support', label: 'Soutenir' });
+          if (!opts.length) return;
+          const ans = await g.chooseOption(pid, 'crepuscule', 'Vous êtes pas prêts ! : vos actions', [...opts, { id: 'end', label: 'Terminer' }]);
+          if (ans === 'end') return;
+          done[ans] = true;
+          if (ans === 'enter') await g.enterArenaAction(pid); else await g.supportAction(pid);
+          await g.flush();
+        }
       });
     } },
   FRERES: { window: 'finBaston', once: 'night',
@@ -370,16 +395,19 @@ export const PERSO_ACTIONS = {
     run: async (g, pid, c) => g.activate(pid, c, 'Soif de carnage !', () => provoc(g, pid)) },
 };
 
+/** Tempo Temperus : vos Persos visibles et les Persos adverses que vous pouvez cibler. */
+function tempoCands(g, pid) { return [...g.visibleArena(pid), ...g.visibleArena(opp(pid)).filter(c => !g.isInciblable(c, pid))]; }
 function fireMates(g, pid, self) {
-  return g.visibleArena(pid).filter(x => x !== self && !g.fanboyLocked(x) && g.hasKw(x, 'FEU') && g.def(x).cls === 'VOYAGEUR');
+  return g.visibleArena(pid).filter(x => x !== self && !g.selfLocked(x) && g.hasKw(x, 'FEU') && g.def(x).cls === 'VOYAGEUR');
 }
-function teleportCands(g, pid) {
+export function teleportCands(g, pid) {
   const p = g.p(pid);
   // Aura ≤ 2, ou ≤ numéro de la nuit pour un Perso « Indomptables » (Team Puissance des Indomptables)
   return [...p.reserve, ...p.groupe].filter(x => !x.faceDown
     && (g.def(x).aura <= 2 || (g.hasKw(x, 'INDOMPTABLES') && g.def(x).aura <= g.s.night)));
 }
-function unactivated(g, pid) { return g.ownKicks(pid).filter(k => !k.activated).length; }
+/** Se débarrasser des inutiles : vos Kicks posés dont la capacité n'a pas été activée (un dégât n'est pas une capacité). */
+export function unactivated(g, pid) { return g.ownKicks(pid).filter(k => g.def(k).abType === 'CAPACITÉ' && !k.activated).length; }
 
 export const SUPPORT_ACTIONS = {
   BAGUE_FEU: { window: 'combat', once: 'night',
@@ -462,13 +490,17 @@ export const SUPPORT_ACTIONS = {
       g.discard(c);
       await g.activate(pid, c, 'Courage de taille', () => provoc(g, pid));
     } },
-  TEMPO: { window: 'crepuscule', once: 'night',
-    blocked: (g, pid) => (g.visibleArena(pid).length ? null : 'aucun Perso visible dans l’Arène'),
+  // Texte officiel : « ciblez dans l'Arène un Perso » (les siens ou ceux de l'adversaire), protégé des capacités et
+  // dégâts adverses. Sur un Perso adverse, ce sont les effets de son propriétaire qui ne peuvent plus le faire partir.
+  TEMPO: { window: 'crepuscule', once: 'night', anyCrep: true,
+    blocked: (g, pid) => (tempoCands(g, pid).length ? null : 'aucun Perso ciblable dans l’Arène'),
     run: async (g, pid, c) => {
       g.discard(c);
       await g.activate(pid, c, 'Tempo Temperus', async () => {
-        const t = await g.chooseCard(pid, 'protect', 'Perso à protéger cette nuit', g.visibleArena(pid));
-        if (t) { t.tmp.protected = true; g.log(`${g.label(t)} est protégé jusqu'à la fin de la nuit.`, pid); }
+        const valid = tempoCands(g, pid);
+        let t = await g.chooseCard(pid, 'protect', "Tempo Temperus : Perso de l'Arène ciblé (le vôtre ou un adverse)", valid);
+        if (t && t.owner !== pid) t = await onTargeted(g, pid, t, valid);
+        if (t) { t.tmp.protected = pid; g.log(`${g.label(t)} ne peut plus être renvoyé, exilé ni échangé par ${t.owner === pid ? 'une capacité ou un dégât adverse' : 'les capacités de son propriétaire'} cette nuit.`, pid); }
       });
     } },
   IMPERIAL_VEGA: { window: 'crepuscule', once: 'night',
@@ -516,8 +548,8 @@ export const SUPPORT_ACTIONS = {
 function maliceCands(g, pid) {
   const of = g.fighter(opp(pid));
   const max = of ? g.aura(of) : 0;
-  if (g.fanboyLocked(g.fighter(pid))) return [];
-  return g.visibleArena(pid).filter(x => !g.isFighter(x) && !g.fanboyLocked(x) && g.aura(x) >= 2 && g.aura(x) <= max);
+  if (g.selfLocked(g.fighter(pid))) return [];
+  return g.visibleArena(pid).filter(x => !g.isFighter(x) && !g.selfLocked(x) && g.aura(x) >= 2 && g.aura(x) <= max);
 }
 function cityVoltCands(g, pid) {
   const n = g.visibleArena(pid).filter(x => g.hasKw(x, 'FOUDRE')).length;
@@ -531,6 +563,7 @@ const lookTop = async (g, pid, n) => {
   const p = g.p(pid);
   const top = p.songe.slice(-n).reverse();
   for (const c of top) {
+    c.seenBy = [...new Set([...c.seenBy ?? [], pid])];
     const ans = await g.chooseOption(pid, 'topBottom', `${g.label(c)} : où la remettre dans votre Songe ?`, [
       { id: 'top', label: 'Au-dessus du Songe (vous la piocherez bientôt)', card: c }, { id: 'bottom', label: 'En dessous du Songe (elle s’éloigne)', card: c }]);
     if (ans === 'bottom') { p.songe.splice(p.songe.indexOf(c), 1); p.songe.unshift(c); }
@@ -568,7 +601,7 @@ export const LIEU_ACTIONS = {
   ],
   CRANE: [
     { run: (g, pid) => g.draw(pid, 1) },
-    { can: (g, pid) => g.ownKicks(pid).every(k => !k.markers.length),
+    { can: (g, pid) => g.ownKicks(pid).every(k => !k.markers.length && !g.contMarkers(k).some(m => m.v)),
       blocked: (g, pid) => need(nonBaseKicks(g, pid).length, 'aucun Kick non « Base » posé'),
       run: async (g, pid) => {
         const k = await g.chooseCard(pid, 'boostOwn', 'Kick non « Base » qui reçoit +1', nonBaseKicks(g, pid));
@@ -594,6 +627,8 @@ export const LIEU_ACTIONS = {
     { blocked: (g, pid) => need(g.p(pid).groupe.length, 'le Groupe est vide'),
       run: async (g, pid) => {
         const p = g.p(pid), top = p.groupe[p.groupe.length - 1];
+        if (!top) return;
+        top.seenBy = [pid];
         const ans = await g.chooseOption(pid, 'topBottomGroupe', `1ʳᵉ carte de votre Groupe : ${g.label(top)}. Où la mettre ?`, [
           { id: 'top', label: 'La laisser au-dessus du Groupe (recrutée au prochain Crépuscule)', card: top },
           { id: 'bottom', label: 'La mettre en dessous du Groupe', card: top }]);
@@ -650,8 +685,9 @@ export function actionsFor(g, pid, win) {
   for (const c of p.arena) {
     const spec = PERSO_ACTIONS[c.id];
     if (!spec || !inWin(spec) || !g.persoCanAct(c) || !onceOk(spec, c)) continue;
-    if (win === 'crepuscule' && g.s.active !== pid) continue;
-    if (spec.selfMove && g.fanboyLocked(c)) continue;
+    // « Pendant le Crépuscule de votre choix » (`anyCrep`) : aussi pendant celui de l'adversaire
+    if (win === 'crepuscule' && g.s.active !== pid && !spec.anyCrep) continue;
+    if (spec.selfMove && (g.fanboyLocked(c) || (spec.selfMove !== 'flip' && g.tempoLocked(c)))) continue;
     if (spec.can && !spec.can(g, pid, c)) continue;
     out.push(wrap(spec, c));
   }
@@ -660,7 +696,7 @@ export function actionsFor(g, pid, win) {
     const spec = SUPPORT_ACTIONS[c.id];
     if (!spec || !inWin(spec) || seen.has(c.id) || !onceOk(spec, c)) continue;
     if (c.byEffectNight === g.s.night) continue; // posé par un effet : inactivable cette nuit
-    if (win === 'crepuscule' && g.s.active !== pid) continue;
+    if (win === 'crepuscule' && g.s.active !== pid && !spec.anyCrep) continue;
     if (spec.can && !spec.can(g, pid, c)) continue;
     seen.add(c.id);
     out.push(wrap(spec, c));
@@ -877,6 +913,7 @@ export async function onKickPosed(g, pid, k) {
       const top = g.p(pid).songe[g.p(pid).songe.length - 1];
       if (!top) break;
       const x = g.def(top).force ?? 0;
+      top.seenBy = [0, 1]; // revealed, and it stays on top
       g.log(`${g.pname(pid)} révèle ${g.label(top)} (${x}).`, pid);
       if (x) g.addMarker(k, x, pid);
       break;
@@ -983,11 +1020,7 @@ export const COMBO_CAPS = {
     g.side(pid).effects.push({ kws: [kw], v: 2, label: 'Maniac 50 %' });
     g.log(`Vos Kicks « ${kw.toLowerCase()} » reçoivent +2.`, pid);
   },
-  SONIC3: async (g, pid) => {
-    const cands = allKicks(g).filter(k => k.markers.some(m => m.src === opp(pid)));
-    const k = cands.length ? await g.target(pid, cands, 'Kick dont retirer les marqueurs adverses') : null;
-    if (k) { k.markers = k.markers.filter(m => m.src !== opp(pid)); g.log(`${g.label(k)} perd ses marqueurs adverses.`, pid); }
-  },
+  SONIC3: (g, pid) => stripAdverse(g, pid, 'Kick dont retirer les marqueurs adverses'),
   DOLCHE: async (g, pid) => {
     const p = g.p(pid), sd = g.side(pid);
     const c = await g.chooseCard(pid, 'dolcheHide', 'Aura du corbeau : carte de votre Main à poser face cachée', p.hand, { optional: true });
@@ -1022,7 +1055,10 @@ export async function onTargeted(g, actor, t, valid) {
         g.log(`${g.pname(owner)} active Retour de balançoire : la cible devient ${g.label(pick)}.`, owner);
         if (await g.offerCounter(actor, { kind: 'capacity', by: owner, source: huam, label: 'Retour de balançoire' }))
           g.log(`Retour de balançoire est contré : la cible reste ${g.label(t)}.`, owner);
-        else t = pick;
+        else {
+          g.emit('redirect', { pid: owner, from: g.label(t), to: g.label(pick) });
+          t = pick;
+        }
       }
     }
   }
@@ -1043,7 +1079,7 @@ export function counterOptions(g, pid, ev) {
   const out = [];
   const p = g.p(pid);
   // Un combattant ne peut pas activer une capacité qui lui fait quitter le combat (Elvis, lui, ne part qu'en fin de Baston)
-  const perso = (id, abil, leaves = true) => p.arena.find(c => c.id === id && g.persoCanAct(c) && !g.usedTonight(pid, abil) && !g.fanboyLocked(c) && !(leaves && g.isFighter(c)));
+  const perso = (id, abil, leaves = true) => p.arena.find(c => c.id === id && g.persoCanAct(c) && !g.usedTonight(pid, abil) && !g.selfLocked(c) && !(leaves && g.isFighter(c)));
   const add = (card, abil, label, pay, after) => out.push({ id: card.uid, card, label, after, pay: async () => { g.markUsed(pid, abil); await pay(); } });
   if (ev.kind === 'combo') {
     const n = perso('NEIL2', "Bouclier d'Aristote");
@@ -1067,13 +1103,13 @@ export function counterOptions(g, pid, ev) {
     const ext = t && ['Hikari', 'Raiden', 'Hikari & Raiden'].includes(name) && g.hasSupport(pid, 'EXTREMIS');
     if (ext) out.push({ id: ext.uid, card: ext, label: 'Sauvé in extremis (défausse)', pay: async () => g.discard(ext), after: async () => {
       // Texte de la carte : Aura ≤ nuit + 1
-      const swaps = g.fanboyLocked(t) ? [] : p.reserve.filter(c => ['Hikari', 'Raiden', 'Hikari & Raiden'].includes(g.def(c).name) && g.aura(c) <= g.s.night + 1);
+      const swaps = g.selfLocked(t) ? [] : p.reserve.filter(c => ['Hikari', 'Raiden', 'Hikari & Raiden'].includes(g.def(c).name) && g.aura(c) <= g.s.night + 1);
       const s = swaps.length ? await g.chooseCard(pid, 'teleport', 'Échanger votre combattant avec :', swaps, { optional: true }) : null;
-      if (s && t.zone === 'arena' && !g.fanboyLocked(t)) { g.toReserve(t, null); await g.enterArena(pid, [s]); }
+      if (s && t.zone === 'arena' && !g.selfLocked(t)) { g.toReserve(t, pid); await g.enterArena(pid, [s]); }
     } });
     const decois = t && g.hasKw(t, 'ATTILA BAND') && g.ownKicks(pid).find(k => k.id === 'DECOIS' && g.kickActive(k));
-    if (decois && t.zone === 'arena' && !g.fanboyLocked(t)) out.push({ id: decois.uid, card: decois, label: 'Ne me déçois pas ! (combattant sous le Groupe)', passive: true, pay: async () => {
-      g.underGroupe(t, null);
+    if (decois && t.zone === 'arena' && !g.selfLocked(t)) out.push({ id: decois.uid, card: decois, label: 'Ne me déçois pas ! (combattant sous le Groupe)', passive: true, pay: async () => {
+      g.underGroupe(t, pid);
       const o = ev.by, cands = g.visibleArena(o);
       const x = await g.chooseCard(o, 'lowestToReserve', "Ne me déçois pas ! : votre Perso qui reçoit −2 d'Aura cette nuit", cands);
       if (x) { x.tmp.nightAura = (x.tmp.nightAura || 0) - 2; g.log(`${g.label(x)} reçoit −2 d'Aura cette nuit.`, o); }
@@ -1192,7 +1228,7 @@ export function availableDamages(g, w) {
       apply: async target => { if (onTarget && target?.zone === 'arena') await onTarget(target); if (spec.extra) await spec.extra(g, w, target); } };
   };
   for (const k of g.ownKicks(w))
-    if (g.def(k).abType === 'DÉGÂT' && g.kickCondMet(k) && !k.countered && !k.silenced && DAMAGES[k.id]) out.push(mk(k.id, g.def(k).name, k));
+    if (g.def(k).abType === 'DÉGÂT' && g.kickCondMet(k, g.s.combat.tieKw?.[w]) && !k.countered && !k.silenced && DAMAGES[k.id]) out.push(mk(k.id, g.def(k).name, k));
   const f = g.fighter(w), sd = g.side(w);
   if (f && sd.comboActive && g.def(f).abType === 'DÉGÂT' && DAMAGES[f.id]) out.push(mk(f.id, `${g.def(f).name} — ${g.def(f).sub}`, f));
   const batte = g.hasSupport(w, 'BATTE');
@@ -1315,8 +1351,8 @@ export async function afterDamageTriggers(g, att) {
       }
     }
     const partage = sd.kicks.find(k => k.id === 'PARTAGE' && g.kickActive(k));
-    if (partage && f?.zone === 'arena' && !sd.damaged && !g.fanboyLocked(f) && await yesNo(g, pid, 'partage', 'Partage de puissance : renvoyer votre combattant dans la Réserve pour rendre « Feu » vos Persos « Attila band » ?')) {
-      g.toReserve(f, null);
+    if (partage && f?.zone === 'arena' && !sd.damaged && !g.selfLocked(f) && await yesNo(g, pid, 'partage', 'Partage de puissance : renvoyer votre combattant dans la Réserve pour rendre « Feu » vos Persos « Attila band » ?')) {
+      g.toReserve(f, pid);
       g.visibleArena(pid).filter(x => g.hasKw(x, 'ATTILA BAND')).forEach(x => (x.tmp.nightKw = [...(x.tmp.nightKw ?? []), 'FEU']));
       g.log('Vos Persos « Attila band » sont « Feu » cette nuit.', pid);
       await g.flush();
