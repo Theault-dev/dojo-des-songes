@@ -25,6 +25,7 @@ Site statique pour jouer à Dreamland TCG contre des bots (Débutant heuristique
 | `test/bot_regressions.mjs`, `test/fixtures/` | Régressions des bots sur quatre rapports réels (les trois premiers enregistrés avant la correction de Puzzle Village) |
 | `tools/expert/probe.mjs` | Relance la recherche de l'Expert sur une décision d'un rapport (graines, budgets) |
 | `tools/expert/paired.mjs` | Compare les options d'une décision sur des parties appariées (suite jouée par le bot ou par la recherche) |
+| `tools/analyse-partie.mjs` | Analyse une partie en ligne (`replay` de la table `games`) : décisions d'un joueur où l'Expert, à sa place, trouve mieux (écarts stables d'une graine à l'autre) ; `--commit` pour le moteur du jour de la partie |
 | `tools/duel.mjs` | Ancien bot heuristique contre nouveau, donnes échangées, decks de `decks/ref/` ou deck d'un rapport |
 
 `assets/mat.webp` (tapis, binaire) n'est pas stocké ici : sans lui, `build.mjs` utilise un aplat (`MAT_COLOR`, défaut `#1b2147`). La version publiée utilise le tapis (image fournie par Théault) ; pour rebâtir à l'identique il faut ce fichier.
