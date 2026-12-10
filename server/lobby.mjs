@@ -8,8 +8,17 @@
 //   { type: 'cancel' }                                  → ferme son salon en attente
 //   { type: 'concede' }                                 → abandonne la partie en cours
 //   { type: 'answer', seq, answer }                     → réponse à 'ask'
+//   { type: 'watch', token }                            → regarde une partie en cours ('spectate')
+//   { type: 'unwatch' }                                 → cesse de regarder ('unwatched')
 // Le serveur envoie : hello, created, waiting, cancelled, start, state,
-// ask, clock, event, opponent, over, replaced, error. Voir docs/PVP.md.
+// ask, clock, event, opponent, over, replaced, spectators, error ; au
+// spectateur : spectate, state, event, clock, player, spectators, unwatched,
+// over. Voir docs/PVP.md.
+//
+// Spectateurs : chaque siège a son lien (`start.watch`) ; vue neutre, sans
+// main ni question. Un compte assis ne regarde jamais, et ne compte qu'une
+// fois (la connexion spectatrice la plus récente gagne). Joueurs et
+// spectateurs reçoivent la liste à chaque arrivée et à chaque départ.
 //
 // Pendule : chaque joueur dispose d'un temps total (+ un incrément par
 // réponse) qui ne s'écoule que pendant ses questions ; à zéro, il perd.
@@ -34,8 +43,10 @@ export const DEFAULTS = {
   clockIncrement: 5000,     // temps rendu à chaque réponse
   counterDelay: [800, 2000],// pause (ms) quand aucun contre n'est possible : cache qu'on en avait un
   version: null,            // version du moteur : une partie sauvegardée n'est reprise que par le même moteur
+  maxSpectators: 5,         // spectateurs simultanés par partie
 };
 const MODES = new Set(['casu', 'open']);
+const SPECTATOR_DENIED = new Set(['create', 'join', 'cancel', 'concede', 'answer']);
 
 const token = (n = 32) => randomBytes(n).toString('base64url');
 const hash = t => createHash('sha256').update(String(t)).digest('hex');
@@ -72,12 +83,14 @@ export class Lobby {
     this.created = new Map();   // compte → dates de création de salons (dernière heure)
     this.lastOver = new Map();  // compte → fin de partie non reçue (déconnecté à ce moment-là)
     this.conns = new Map();     // compte → connexions ouvertes
+    this.watches = new Map();   // haché de jeton spectateur → { room, side }
+    this.watching = new Map();  // compte → salon regardé
   }
 
   // ── Connexions ──────────────────────────────────────────
   /** `user` : { id, name } du compte connecté (vérifié par le serveur HTTP avant). */
   attach(conn, user) {
-    const st = { conn, user, seat: null, tokens: this.o.burst, last: this.now() };
+    const st = { conn, user, seat: null, watch: null, tokens: this.o.burst, last: this.now() };
     if (!this.conns.has(user.id)) this.conns.set(user.id, new Set());
     this.conns.get(user.id).add(st);
     conn.on('message', text => this.onMessage(st, text));
@@ -93,7 +106,8 @@ export class Lobby {
     return st;
   }
 
-  send(conn, msg) { if (conn?.open !== false) try { conn.send(JSON.stringify(msg)); } catch { /* connexion perdue */ } }
+  send(conn, msg) { this.sendText(conn, JSON.stringify(msg)); }
+  sendText(conn, text) { if (conn?.open !== false) try { conn.send(text); } catch { /* connexion perdue */ } }
   error(st, error, extra = {}) { this.send(st.conn, { type: 'error', error, ...extra }); }
 
   onMessage(st, text) {
@@ -105,17 +119,22 @@ export class Lobby {
     let msg;
     try { msg = JSON.parse(text); } catch { return st.conn.close(1008, 'JSON invalide'); }
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return st.conn.close(1008, 'message invalide');
+    // Une connexion spectatrice n'agit sur aucune partie : quitter d'abord
+    if (st.watch && SPECTATOR_DENIED.has(msg.type)) return this.error(st, 'spectating');
     switch (msg.type) {
       case 'create': return this.create(st, msg);
       case 'join': return this.join(st, msg);
       case 'cancel': return this.cancel(st);
       case 'concede': return this.concede(st);
       case 'answer': return this.answer(st, msg);
+      case 'watch': return this.watch(st, msg);
+      case 'unwatch': return this.unwatch(st);
       default: return this.error(st, 'bad-message');
     }
   }
 
   onClose(st) {
+    this.leave(st);
     const s = st.seat;
     st.seat = null;
     if (!s) return;
@@ -123,11 +142,17 @@ export class Lobby {
     if (seat.conn !== st.conn) return; // déjà remplacée par une reprise
     seat.conn = null;
     seat.leftAt = this.now();
-    if (s.room.status === 'playing') this.toSeat(s.room, 1 - s.pid, { type: 'opponent', connected: false, graceUntil: seat.leftAt + this.o.grace });
+    if (s.room.status === 'playing') {
+      this.toSeat(s.room, 1 - s.pid, { type: 'opponent', connected: false, graceUntil: seat.leftAt + this.o.grace });
+      this.toSpectators(s.room, { type: 'player', pid: s.pid, connected: false });
+    }
   }
 
   // ── Salons ─────────────────────────────────────────────
   seatFor(st, room, pid, { deck, seed }) {
+    // Un compte assis ne regarde pas : son onglet spectateur est retiré
+    const watched = this.watching.get(st.user.id);
+    if (watched) this.leave(watched.spectators.get(st.user.id).st, 'seated');
     room.seats[pid] = { userId: st.user.id, name: st.user.name, deck, seed, conn: st.conn, leftAt: null };
     this.byUser.set(st.user.id, { room, pid });
     st.seat = { room, pid };
@@ -155,6 +180,7 @@ export class Lobby {
     const room = {
       id: token(9), mode, status: 'waiting', createdAt: this.now(), invite, inviteHash: hash(invite), inviteExpires: this.now() + this.o.inviteTtl,
       serverSeed, commit: await commitSeed(serverSeed), seats: [null, null], rg: null, over: null, finishedAt: null,
+      watch: null, spectators: new Map(), specIds: new Map(),
     };
     this.rooms.set(room.id, room);
     this.invites.set(room.inviteHash, room);
@@ -183,8 +209,15 @@ export class Lobby {
     const [a, b] = room.seats;
     room.seed = await mixSeed(room.serverSeed, [a.seed, b.seed]);
     room.clock = { remaining: [this.o.clockBank, this.o.clockBank], running: null, since: null };
-    for (const pid of [0, 1]) this.toSeat(room, pid, { type: 'start', you: pid, names: [a.name, b.name], mode: room.mode, commit: room.commit });
+    this.createWatch(room);
+    for (const pid of [0, 1]) this.toSeat(room, pid, { type: 'start', you: pid, names: [a.name, b.name], mode: room.mode, commit: room.commit, watch: room.watch[pid].token });
     this.launch(room);
+  }
+
+  /** Liens spectateur des deux sièges (`tokens` : jetons déjà connus, sinon nouveaux). */
+  createWatch(room, tokens = [token(16), token(16)]) {
+    room.watch = tokens.map(t => ({ token: t, hash: hash(t) }));
+    room.watch.forEach(({ hash: h }, side) => this.watches.set(h, { room, side }));
   }
 
   /** Lance le moteur (en rejouant `replay` d'abord, après un redémarrage du serveur). */
@@ -193,6 +226,7 @@ export class Lobby {
     room.rg = createRemoteGame({
       decks: [a.deck, b.deck], names: [a.name, b.name], seed: room.seed, openDecks: room.mode === 'open', replay,
       send: (pid, m) => this.toSeat(room, pid, m),
+      spectators: { has: () => room.spectators?.size > 0, send: m => this.toSpectators(room, m) },
       counterDelay: () => lo + Math.random() * (hi - lo),
       onAsk: pid => { room.clock.running = pid; room.clock.since = this.now(); this.sendClock(room); },
       onAnswer: pid => {
@@ -211,9 +245,13 @@ export class Lobby {
     return c.remaining.map((x, pid) => (c.running === pid ? Math.max(0, x - (t - c.since)) : x));
   }
 
+  clockMsg(room) { return { type: 'clock', remaining: this.clockNow(room), running: room.clock.running }; }
+
+  /** Pendule aux deux joueurs et aux spectateurs, ou au seul joueur `only`. */
   sendClock(room, only = null) {
-    const msg = { type: 'clock', remaining: this.clockNow(room), running: room.clock.running };
+    const msg = this.clockMsg(room);
     for (const pid of only == null ? [0, 1] : [only]) this.toSeat(room, pid, msg);
+    if (only == null) this.toSpectators(room, msg);
   }
 
   finish(room, over) {
@@ -231,6 +269,8 @@ export class Lobby {
       if (s?.conn) this.send(s.conn, msg);
       else if (s) this.lastOver.set(s.userId, { msg, at: this.now() });
     }
+    this.toSpectators(room, { type: 'over', spectator: true, names: room.seats.map(s => s?.name ?? null), ...over, ...reveal });
+    this.closeWatch(room);
     if (g) {
       const outcome = over.result ? 'result' : over.reason === 'time' ? 'time' : over.forfeit != null ? 'forfeit' : 'aborted'; // abandon et déconnexion : 'forfeit'
       try {
@@ -245,6 +285,83 @@ export class Lobby {
 
   toSeat(room, pid, msg) { const s = room.seats[pid]; if (s?.conn) this.send(s.conn, msg); }
 
+  // ── Spectateurs ─────────────────────────────────────────
+  /** Même message à tous les spectateurs du salon (sérialisé une seule fois). */
+  toSpectators(room, msg) {
+    if (!room.spectators?.size) return;
+    const text = JSON.stringify(msg);
+    for (const { st } of room.spectators.values()) this.sendText(st.conn, text);
+  }
+
+  spectatorList(room) {
+    return { type: 'spectators', list: [...(room.spectators?.values() ?? [])].map(({ id, name }) => ({ id, name })) };
+  }
+
+  /** Liste des spectateurs, dans l'ordre d'arrivée, aux deux joueurs et aux spectateurs. */
+  sendSpectators(room) {
+    const msg = this.spectatorList(room);
+    for (const pid of [0, 1]) this.toSeat(room, pid, msg);
+    this.toSpectators(room, msg);
+  }
+
+  watch(st, msg) {
+    const ref = isStr(msg.token, 64) ? this.watches.get(hash(msg.token)) : null, room = ref?.room, uid = st.user.id;
+    if (st.watch && st.watch !== room) this.leave(st); // change de partie
+    // Même réponse pour un lien inconnu ou une partie finie : rien à deviner
+    if (!room || room.status !== 'playing') return this.error(st, 'watch-invalid');
+    if (room.seats.some(s => s.userId === uid)) return this.error(st, 'watch-own-game');
+    if (this.byUser.has(uid)) return this.error(st, 'already-in-game');
+    if (!room.spectators.has(uid) && room.spectators.size >= this.o.maxSpectators) return this.error(st, 'watch-full');
+    // Le compte regarde déjà ailleurs, depuis un autre onglet : cet onglet-là est retiré
+    const elsewhere = this.watching.get(uid);
+    if (elsewhere && elsewhere !== room) this.leave(elsewhere.spectators.get(uid).st, 'replaced');
+    const prev = room.spectators.get(uid);
+    if (prev) {
+      // Même partie : la connexion la plus récente prend la place (même rang, même identifiant)
+      if (prev.st !== st) { prev.st.watch = null; this.send(prev.st.conn, { type: 'unwatched', reason: 'replaced' }); }
+      prev.st = st;
+      prev.side = ref.side;
+    } else {
+      if (!room.specIds.has(uid)) room.specIds.set(uid, token(6)); // identifiant opaque, stable pendant la partie
+      room.spectators.set(uid, { st, name: st.user.name, id: room.specIds.get(uid), side: ref.side });
+    }
+    st.watch = room;
+    this.watching.set(uid, room);
+    this.send(st.conn, { type: 'spectate', names: room.seats.map(s => s.name), mode: room.mode, side: ref.side, commit: room.commit });
+    // Un joueur déjà déconnecté : le spectateur qui arrive doit le savoir
+    room.seats.forEach((s, pid) => { if (s && s.conn == null) this.send(st.conn, { type: 'player', pid, connected: false }); });
+    this.send(st.conn, { type: 'state', view: room.rg.spectatorView() });
+    this.send(st.conn, this.clockMsg(room));
+    this.sendSpectators(room);
+  }
+
+  unwatch(st) {
+    this.leave(st);
+    this.send(st.conn, { type: 'unwatched', reason: 'left' });
+  }
+
+  /** Retire la connexion spectatrice `st` (si elle est encore la connexion courante du compte). */
+  leave(st, reason = null) {
+    const room = st.watch, uid = st.user.id;
+    if (!room) return;
+    st.watch = null;
+    if (room.spectators.get(uid)?.st !== st) return;
+    room.spectators.delete(uid);
+    if (this.watching.get(uid) === room) this.watching.delete(uid);
+    if (reason) this.send(st.conn, { type: 'unwatched', reason });
+    this.sendSpectators(room);
+  }
+
+  /** Fin de partie ou salon supprimé : plus de spectateurs, liens invalides. */
+  closeWatch(room) {
+    for (const [uid, { st }] of room.spectators ?? []) {
+      st.watch = null;
+      if (this.watching.get(uid) === room) this.watching.delete(uid);
+    }
+    room.spectators?.clear();
+    for (const w of room.watch ?? []) if (this.watches.get(w.hash)?.room === room) this.watches.delete(w.hash);
+  }
+
   /** Reprise automatique du siège du compte (nouvel appareil, rechargement, coupure). */
   resume(st) {
     const { room, pid } = this.byUser.get(st.user.id), seat = room.seats[pid];
@@ -255,10 +372,12 @@ export class Lobby {
     st.seat = { room, pid };
     if (room.status === 'waiting') return this.send(st.conn, { type: 'waiting', invite: room.invite, mode: room.mode, commit: room.commit, expiresAt: room.inviteExpires });
     const [a, b] = room.seats;
-    this.send(st.conn, { type: 'start', you: pid, names: [a.name, b.name], mode: room.mode, commit: room.commit, resumed: true });
+    this.send(st.conn, { type: 'start', you: pid, names: [a.name, b.name], mode: room.mode, commit: room.commit, resumed: true, watch: room.watch?.[pid].token });
     room.rg.reconnect(pid);
     this.sendClock(room, pid);
+    this.send(st.conn, this.spectatorList(room));
     this.toSeat(room, 1 - pid, { type: 'opponent', connected: true });
+    this.toSpectators(room, { type: 'player', pid, connected: true });
   }
 
   concede(st) {
@@ -332,7 +451,7 @@ export class Lobby {
       games.push({
         id: r.id, mode: r.mode, serverSeed: r.serverSeed, commit: r.commit, seed: r.seed, startedAt: r.startedAt,
         seats: r.seats.map(s => ({ userId: s.userId, name: s.name, deck: s.deck, seed: s.seed })),
-        answers: [...r.rg.game.s.answers], remaining: this.clockNow(r),
+        answers: [...r.rg.game.s.answers], remaining: this.clockNow(r), watch: r.watch.map(w => w.token),
       });
     }
     return { version: this.o.version, savedAt: this.now(), games };
@@ -350,7 +469,9 @@ export class Lobby {
         serverSeed: x.serverSeed, commit: x.commit, seed: x.seed, rg: null, over: null, finishedAt: null,
         seats: x.seats.map(s => ({ ...s, conn: null, leftAt: this.now() })),
         clock: { remaining: [...x.remaining], running: null, since: null },
+        watch: null, spectators: new Map(), specIds: new Map(),
       };
+      this.createWatch(room, x.watch); // jetons conservés ; instantané ancien : nouveaux jetons
       this.rooms.set(room.id, room);
       room.seats.forEach((s, pid) => this.byUser.set(s.userId, { room, pid }));
       if (snap.version !== this.o.version) { this.finish(room, { aborted: 'mise à jour du serveur' }); out.aborted++; continue; }
@@ -372,6 +493,7 @@ export class Lobby {
     this.rooms.delete(room.id);
     if (room.inviteHash) this.invites.delete(room.inviteHash);
     this.release(room);
+    this.closeWatch(room);
     for (const s of room.seats) if (s) s.conn = null;
     room.rg = null; // la partie (et sa question en attente) part avec le salon
   }

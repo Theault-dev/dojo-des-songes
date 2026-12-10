@@ -5,7 +5,8 @@
 // interface que le moteur (`g.p(pid)`, `g.aura(c)`, `g.s.combat`…), pour
 // que l'interface l'affiche comme une partie locale. Il est toujours vu
 // depuis le joueur local : vous êtes le joueur 0, l'adversaire le 1 (le
-// serveur, lui, numérote selon l'ordre d'arrivée).
+// serveur, lui, numérote selon l'ordre d'arrivée). Un spectateur voit la
+// partie depuis le camp `you` du lien reçu, sans aucune main.
 //
 // `NetClient` : compte connecté (/auth/me) et WebSocket (/ws) avec
 // reconnexion automatique.
@@ -15,10 +16,11 @@ import { CARDS, LIEUX } from './data.js';
 const HIDDEN_LIEU = { name: 'Lieu caché', abilities: [] };
 
 export class RemoteView {
-  /** `myDeck` : le deck envoyé par ce joueur (nom, famille de couleur). */
-  constructor({ names, you, mode, myDeck }) {
+  /** `myDeck` : le deck envoyé par ce joueur (nom, famille de couleur) ; ignoré pour un spectateur. */
+  constructor({ names, you, mode, myDeck, spectator = false }) {
     this.you = you;
     this.mode = mode;
+    this.spectator = spectator;
     this.names = you === 0 ? [...names] : [names[1], names[0]];
     this.myDeck = myDeck;
     this.uidOf = new Map();   // poignée opaque → identifiant numérique local
@@ -33,11 +35,14 @@ export class RemoteView {
 
   emptyPlayer(pid) {
     return {
-      pid, name: this.names[pid], deck: pid === 0 ? this.myDeck : { name: 'Deck adverse', groupe: [] },
+      pid, name: this.names[pid], deck: pid === 0 && !this.spectator ? this.myDeck : { name: this.deckName(pid, false), groupe: [] },
       renommee: 0, gold: 0, teams: new Set(), control: 0, lieuId: null, lieuUsed: [false, false, false], lieuUsedNight: false,
       hand: [], reserve: [], arena: [], supports: [], piles: [], fosse: [], exil: [], groupe: [], songe: [],
     };
   }
+
+  /** Nom d'un deck qu'on ne connaît que par ce qu'on en voit. */
+  deckName(pid, open) { return open ? 'Deck ouvert' : this.spectator ? `Deck de ${this.names[pid]}` : 'Deck adverse'; }
 
   /** Identifiant numérique stable pour une poignée ; une carte sans poignée en reçoit un neuf. */
   uidFor(h) {
@@ -74,7 +79,7 @@ export class RemoteView {
       Object.assign(p, {
         renommee: v.renommee, gold: v.gold, teams: new Set(v.teams), control: v.control ?? 0,
         lieuId: v.lieu?.id ?? null, lieuUsed: v.lieu?.used ?? [false, false, false], lieuUsedNight: !!v.lieu?.usedNight,
-        // Main adverse : des dos de carte, seulement leur nombre
+        // Main adverse (ou les deux, pour un spectateur) : des dos de carte, seulement leur nombre
         hand: v.hand ? cards(v.hand) : Array.from({ length: v.counts.hand }, () => ({ uid: this.uidFor(null), owner: pid, zone: 'hand', hidden: true, faceDown: true, markers: [], tmp: {} })),
         reserve: cards(v.reserve), arena: cards(v.arena), fosse: cards(v.fosse), exil: cards(v.exil),
         piles: v.supports.map(pile => cards(pile)),
@@ -82,10 +87,10 @@ export class RemoteView {
         decklist: v.decklist ?? null,
       });
       p.supports = p.piles.flat();
-      if (pid === 1) {
+      if (pid === 1 || this.spectator) {
         // Couleur du deck adverse : d'après sa decklist (deck ouvert) ou les Persos déjà vus
         const seen = [...p.arena, ...p.reserve, ...p.fosse, ...p.exil].filter(c => c.id && CARDS[c.id]?.type === 'P').map(c => c.id);
-        p.deck = { name: v.decklist ? 'Deck ouvert' : 'Deck adverse', groupe: v.decklist?.groupe ?? seen };
+        p.deck = { name: this.deckName(pid, !!v.decklist), groupe: v.decklist?.groupe ?? seen };
       }
       return p;
     });

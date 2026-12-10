@@ -17,6 +17,7 @@ const srv = await startServer({ port: 0, dev: true, dbPath: ':memory:', log: nul
 const BASE = srv.publicUrl, URL_WS = `${BASE.replace('http', 'ws')}/ws`, ORIGIN = BASE;
 const DECK_A = formatDeck(J1), DECK_B = formatDeck(randomDeck(1001, 'FEU'));
 const rnd = mulberry32(7);
+const isStr = x => typeof x === 'string' && x.length > 0;
 const done = [];
 
 const cookieOf = (res, name) => (res.headers.get('set-cookie') ?? '').match(new RegExp(`${name}=([^;,]*)`))?.[1] ?? null;
@@ -91,9 +92,10 @@ async function pair(mode = 'casu', a = ALICE, b = BOB) {
   const created = await ca.type('created');
   cb.send({ type: 'join', invite: created.invite, deckText: DECK_B });
   await cb.type('joined');
-  assert.equal((await ca.type('start')).you, 0);
-  assert.equal((await cb.type('start')).you, 1);
-  return { a: ca, b: cb, created };
+  const startA = await ca.type('start'), startB = await cb.type('start');
+  assert.equal(startA.you, 0);
+  assert.equal(startB.you, 1);
+  return { a: ca, b: cb, created, startA, startB };
 }
 
 // ── Accès au WebSocket ──────────────────────────────────────
@@ -302,6 +304,168 @@ assert.equal(srv.lobby.byUser.size, 0, 'comptes encore rattachés');
   e.send('{pas du json');
   assert.equal(await e.untilClosed(), 1008);
   done.push('débit, taille et JSON invalide : connexion fermée');
+}
+// ── Spectateurs ─────────────────────────────────────────────
+{
+  const DANA = await login('Dana'), EVE = await login('Eve'), S1 = await login('S1'), S2 = await login('S2'), S3 = await login('S3');
+  // 8 connexions au plus par IP : on attend que le serveur ait bien fermé celles qu'on ferme
+  const live = () => [...srv.lobby.conns.values()].reduce((n, s) => n + s.size, 0);
+  const settle = async (n = 0) => { for (let i = 0; i < 300 && live() > n; i++) await new Promise(r => setTimeout(r, 10)); assert.ok(live() <= n, 'connexions non fermées'); };
+  const shut = async c => { const n = live(); c.close(); await c.untilClosed(); await settle(n - 1); };
+  const open = async cookie => { const c = await Client.open(cookie); await c.type('hello'); return c; };
+  const one = c => c.next(() => true); // message suivant, dans l'ordre
+  const names = m => m.list.map(x => x.name);
+  // Retire seulement le message attendu : une question arrivée avant reste dans la file
+  const pluck = (c, t) => new Promise((res, rej) => {
+    const timer = setTimeout(() => rej(new Error(`attente dépassée : ${t}`)), 5000);
+    const check = () => {
+      const i = c.msgs.findIndex(m => m.type === t);
+      if (i >= 0) { const [m] = c.msgs.splice(i, 1); clearTimeout(timer); c.waiters = c.waiters.filter(w => w !== check); res(m); }
+    };
+    c.waiters.push(check); check();
+  });
+  await settle();
+  const { a, b, startA, startB } = await pair();
+  assert.ok(isStr(startA.watch) && isStr(startB.watch) && startA.watch !== startB.watch);
+  const play = async n => {
+    for (let i = 0; i < n; i++) {
+      const { pid, x } = await firstOf([a, b], m => m.type === 'ask');
+      [a, b][pid].send({ type: 'answer', seq: x.seq, answer: pick(x) });
+    }
+  };
+  await play(6);
+
+  // Arrivée en cours de partie : spectate, état neutre, pendule, liste
+  const carl = await open(CARL);
+  carl.send({ type: 'watch', token: startA.watch });
+  const sp = await one(carl);
+  assert.equal(sp.type, 'spectate');
+  assert.equal(sp.side, 0);
+  assert.deepEqual(sp.names, ['Alice', 'Bob']);
+  assert.equal(sp.mode, 'casu');
+  assert.match(sp.commit, /^[0-9a-f]{64}$/);
+  const st = await one(carl);
+  assert.equal(st.type, 'state');
+  assert.ok(st.view.players[0].hand === null && st.view.players[1].hand === null, 'main visible par le spectateur');
+  assert.equal((await one(carl)).type, 'clock');
+  assert.deepEqual(names(await one(carl)), ['Carl']);
+  const ids = new Set(srv.db.raw.prepare('SELECT id, discord_id FROM users').all().flatMap(u => [String(u.id), u.discord_id]));
+  let carlId;
+  for (const p of [a, b]) {
+    const l = await pluck(p, 'spectators');
+    assert.equal(l.list.length, 1);
+    assert.equal(l.list[0].name, 'Carl');
+    assert.equal(typeof l.list[0].id, 'string');
+    assert.ok(!ids.has(l.list[0].id), 'identifiant de compte divulgué');
+    carlId = l.list[0].id;
+  }
+  // Le jeton de Bob : camp 1
+  const dana = await open(DANA);
+  dana.send({ type: 'watch', token: startB.watch });
+  assert.equal((await dana.type('spectate')).side, 1);
+  for (const p of [a, b]) assert.deepEqual(names(await pluck(p, 'spectators')), ['Carl', 'Dana']);
+
+  // Pendant la partie : états, événements, pendule, jamais de question
+  await play(10);
+  for (const t of ['state', 'event', 'clock']) assert.ok(carl.msgs.some(m => m.type === t), `pas de ${t} pour le spectateur`);
+  assert.ok(!carl.msgs.some(m => m.type === 'ask'), 'question envoyée au spectateur');
+  // Interdits à une connexion spectateur, sans effet sur la partie
+  for (const m of [{ type: 'answer', seq: 1, answer: 'o0' }, { type: 'concede' }, { type: 'create', deckText: DECK_A }, { type: 'join', invite: 'x', deckText: DECK_A }, { type: 'cancel' }]) {
+    carl.send(m);
+    assert.equal((await carl.type('error')).error, 'spectating', m.type);
+  }
+  await play(1);
+  await firstOf([a, b], m => m.type === 'ask');
+  assert.equal(srv.lobby.stats().playing, 1);
+
+  // Refus
+  a.send({ type: 'watch', token: startB.watch });
+  assert.equal((await pluck(a, 'error')).error, 'watch-own-game');
+  const s3 = await open(S3);
+  s3.send({ type: 'watch', token: 'jeton-bidon' });
+  assert.equal((await s3.type('error')).error, 'watch-invalid');
+  s3.send({ type: 'create', deckText: DECK_A });
+  await s3.type('created');
+  s3.send({ type: 'watch', token: startA.watch });
+  assert.equal((await s3.type('error')).error, 'already-in-game');
+  s3.send({ type: 'cancel' }); await s3.type('cancelled');
+  // Limite : 5 spectateurs
+  const eve = await open(EVE), s1 = await open(S1), s2 = await open(S2);
+  for (const c of [eve, s1, s2]) { c.send({ type: 'watch', token: startA.watch }); await c.type('spectate'); }
+  for (const p of [a, b]) for (let n = 3; n <= 5; n++) assert.equal((await pluck(p, 'spectators')).list.length, n);
+  s3.send({ type: 'watch', token: startA.watch });
+  assert.equal((await s3.type('error')).error, 'watch-full');
+  await shut(s3);
+
+  // Départ par fermeture
+  await shut(dana);
+  for (const p of [a, b]) assert.deepEqual(names(await pluck(p, 'spectators')), ['Carl', 'Eve', 'S1', 'S2']);
+  // Départ par « Quitter »
+  eve.send({ type: 'unwatch' });
+  assert.equal((await eve.type('unwatched')).reason, 'left');
+  for (const p of [a, b]) assert.deepEqual(names(await pluck(p, 'spectators')), ['Carl', 'S1', 'S2']);
+  await shut(eve);
+  // Second onglet spectateur : remplace le premier, même identifiant
+  const carl2 = await open(CARL);
+  carl2.send({ type: 'watch', token: startA.watch });
+  await carl2.type('spectate');
+  assert.equal((await carl.type('unwatched')).reason, 'replaced');
+  for (const p of [a, b]) {
+    const l = await pluck(p, 'spectators');
+    assert.deepEqual(names(l), ['Carl', 'S1', 'S2']);
+    assert.equal(l.list[0].id, carlId);
+  }
+  await shut(carl);
+  // Onglet ordinaire du même compte : l'onglet spectateur n'est pas touché
+  const carl3 = await open(CARL);
+  carl2.send({ type: 'quoi' });
+  assert.equal((await carl2.type('error')).error, 'bad-message');
+  assert.ok(!carl2.msgs.some(m => m.type === 'unwatched'));
+  await shut(carl3);
+  // Assis ailleurs : retiré des spectateurs
+  const s1b = await open(S1);
+  s1b.send({ type: 'create', deckText: DECK_A });
+  await s1b.type('created');
+  assert.equal((await s1.type('unwatched')).reason, 'seated');
+  for (const p of [a, b]) assert.deepEqual(names(await pluck(p, 'spectators')), ['Carl', 'S2']);
+  s1b.send({ type: 'cancel' }); await s1b.type('cancelled');
+  await shut(s1b);
+  await shut(s1);
+
+  // Reprise d'un joueur : jeton spectateur et liste courante
+  const a2 = await Client.open(ALICE);
+  const back = await a2.type('start');
+  assert.equal(back.resumed, true);
+  assert.equal(back.watch, startA.watch);
+  assert.deepEqual(names(await a2.type('spectators')), ['Carl', 'S2']);
+  assert.equal(await a.untilClosed(), 4000);
+  assert.deepEqual(await carl2.next(m => m.type === 'player'), { type: 'player', pid: 0, connected: true });
+  // Joueur déconnecté
+  b.close();
+  assert.deepEqual(await carl2.next(m => m.type === 'player'), { type: 'player', pid: 1, connected: false });
+
+  // Arrivée après la déconnexion d'un joueur : le spectateur est prévenu
+  const late = await open(S1);
+  late.send({ type: 'watch', token: startA.watch });
+  await late.type('spectate');
+  assert.deepEqual(await late.type('player'), { type: 'player', pid: 1, connected: false });
+  await shut(late);
+
+  // Fin : résultat aux spectateurs, jeton invalide ensuite
+  a2.send({ type: 'concede' });
+  for (const c of [carl2, s2]) {
+    const over = await c.type('over');
+    assert.equal(over.spectator, true);
+    assert.equal(over.you, undefined);
+    assert.equal(over.forfeit, 0);
+    assert.deepEqual(over.names, ['Alice', 'Bob']);
+  }
+  carl2.send({ type: 'watch', token: startA.watch });
+  assert.equal((await carl2.type('error')).error, 'watch-invalid');
+  assert.equal(srv.lobby.watches.size, 0);
+  assert.equal(srv.lobby.watching.size, 0);
+  for (const c of [a2, carl2, s2]) c.close();
+  done.push('spectateurs : arrivée en cours de partie, vue neutre, refus, limite de 5, départs (fermeture, quitter, second onglet, salon ailleurs) avec liste mise à jour, reprise, fin');
 }
 await srv.close();
 

@@ -99,6 +99,8 @@ const PVP_ERRORS = {
   'deck-invalid': 'Ce deck n\'est pas valide.', 'server-full': 'Le serveur est complet. Réessayez dans quelques minutes.',
   'already-in-game': 'Vous avez déjà un salon ou une partie en cours.', 'own-invite': 'C\'est votre propre invitation : envoyez ce lien à votre adversaire.',
   'too-many-rooms': 'Trop de salons créés cette heure-ci. Réessayez plus tard.', 'nothing-to-cancel': 'Aucun salon à annuler.',
+  'watch-invalid': 'Ce lien de spectateur est inconnu ou la partie est terminée.', 'watch-full': 'Cette partie a déjà 5 spectateurs.',
+  'watch-own-game': 'C\'est votre propre partie.', 'spectating': 'Vous regardez une partie : quittez-la d\'abord.',
 };
 const TYPE_LABEL = { P: 'Persos', K: 'Kicks', S: 'Soutiens', L: 'Lieux' };
 const fmtClock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
@@ -158,10 +160,16 @@ class UI {
     });
     addEventListener('resize', () => this.game && this.scheduleRender());
     // Jeu entre joueurs : seulement sur le site (le serveur répond à /auth/me)
-    const invite = new URLSearchParams(location.search).get('invite') ?? sessionStorage.getItem('dojo-pvp-invite');
+    const q = new URLSearchParams(location.search);
+    const invite = q.get('invite') ?? sessionStorage.getItem('dojo-pvp-invite');
+    const watch = q.get('watch') ?? sessionStorage.getItem('dojo-pvp-watch');
     sessionStorage.removeItem('dojo-pvp-invite');
-    if (new URLSearchParams(location.search).has('invite')) history.replaceState(null, '', location.pathname);
-    this.pvp = { available: false, user: null, invite, room: null, msg: null, clock: null, opp: true };
+    sessionStorage.removeItem('dojo-pvp-watch');
+    if (q.has('invite') || q.has('watch')) history.replaceState(null, '', location.pathname);
+    // watch : lien spectateur reçu ; watching : partie regardée (renvoyée à chaque reconnexion) ;
+    // myWatch : lien de notre siège ; spectators : qui regarde la partie en cours ; offline : joueurs déconnectés (spectateur)
+    this.pvp = { available: false, user: null, invite, watch, watching: null, myWatch: null, spectators: [], offline: new Set(), room: null, msg: null, clock: null, opp: true };
+    this.specLeft = new Map(); // départs de spectateurs annoncés après un délai (id → minuterie)
     NetClient.probe().then(r => {
       Object.assign(this.pvp, r);
       if (r.user) this.netConnect();
@@ -183,6 +191,10 @@ class UI {
   get online() { return this.game instanceof RemoteView; }
   /** Nom de l'adversaire. */
   get oppName() { return this.online ? this.game.pname(BOT) : 'Bot'; }
+  /** Vrai quand on regarde la partie d'autres joueurs. */
+  get spectating() { return this.online && this.game.spectator; }
+  /** Nom du joueur du bas : « Vous », ou son pseudo pour un spectateur. */
+  get meName() { return this.spectating ? this.game.pname(HUMAN) : 'Vous'; }
 
   savePrefs() { try { localStorage.setItem('dojo-prefs', JSON.stringify(this.prefs)); } catch { /* stockage indisponible */ } }
 
@@ -641,6 +653,11 @@ class UI {
         case 'start': this.start(); return;
         case 'rematch': if (this.online) { this.leaveOnline(); return; } this.start(); return;
         case 'menu': if (this.online && this.game.s.over) { this.leaveOnline(); return; } this.openModal(this.online ? 'forfeit' : 'quit'); return;
+        case 'pvp-watch': this.pvp.msg = null; this.net?.send({ type: 'watch', token: this.pvp.watch }); return;
+        case 'pvp-forget-watch': this.pvp.watch = null; this.renderSetup(); return;
+        case 'pvp-watch-link': this.openModal('watch'); return;
+        case 'pvp-copy-watch': navigator.clipboard?.writeText(this.watchUrl()).then(() => this.toast('Lien copié.')).catch(() => {}); return;
+        case 'pvp-unwatch': this.net?.send({ type: 'unwatch' }); this.leaveOnline(); return;
         case 'pvp-create': this.pvpCreate(); return;
         case 'pvp-join': this.pvpJoin(); return;
         case 'pvp-cancel': this.net?.send({ type: 'cancel' }); return;
@@ -746,15 +763,21 @@ class UI {
         this.stats.combos[d.pid]++;
         this.sound.play('combo');
         this.fxQueue.push(() => this.particles.burst($(`[data-fx="fighter-${d.pid}"]`), { color: [FAM_COLOR[deckFamily(g.p(d.pid).deck)], '#fff'], count: 50 }));
-        this.toast(`Combo ${d.pid === HUMAN ? 'activé' : 'adverse activé'} !`, d.pid);
+        this.toast(this.spectating ? `Combo de ${g.pname(d.pid)} activé !` : `Combo ${d.pid === HUMAN ? 'activé' : 'adverse activé'} !`, d.pid);
         break;
       case 'victory': {
         this.stats.combats++;
         d.winners.forEach(w => this.stats.won[w]++);
         const me = d.winners.includes(HUMAN), them = d.winners.includes(BOT);
-        this.sound.play(me ? 'win' : 'lose');
         const [mine, theirs] = d.att === HUMAN ? [d.pa, d.pb] : [d.pb, d.pa];
-        this.banner(me && them ? 'Égalité' : me ? 'Victoire' : 'Défaite', `${mine} — ${theirs}`, me && !them ? 'good' : !me ? 'bad' : '');
+        if (this.spectating) {
+          // Vue neutre : ni victoire ni défaite, ni son associé
+          this.sound.play('turn');
+          this.banner(me && them ? 'Égalité' : `${g.pname(me ? HUMAN : BOT)} remporte le combat`, `${mine} — ${theirs}`);
+        } else {
+          this.sound.play(me ? 'win' : 'lose');
+          this.banner(me && them ? 'Égalité' : me ? 'Victoire' : 'Défaite', `${mine} — ${theirs}`, me && !them ? 'good' : !me ? 'bad' : '');
+        }
         this.fxQueue.push(() => d.winners.forEach(w => this.particles.burst($(`[data-fx="pow-${w}"]`), { color: [FAM_COLOR[deckFamily(g.p(w).deck)], '#ffb44c'], count: 45, up: true, spread: 2.2 })));
         break;
       }
@@ -840,7 +863,7 @@ class UI {
           <div class="inspector" id="inspector"></div>
           <div class="log-wrap">
             <div class="log-head"><button class="log-toggle" data-act="toggle-log">Journal</button>
-              <div class="tabs">${[['all', 'Tout'], ['fight', 'Combats'], ['me', 'Vous']].map(([f, l]) => `<button data-act="logf" data-f="${f}" class="tab">${l}</button>`).join('')}${this.online ? '' : '<button data-act="report" class="tab" title="Rapport de diagnostic : partie rejouable + décisions du bot">Rapport</button>'}</div></div>
+              <div class="tabs">${[['all', 'Tout'], ['fight', 'Combats'], ['me', esc(this.meName)]].map(([f, l]) => `<button data-act="logf" data-f="${f}" class="tab">${l}</button>`).join('')}${this.online ? '' : '<button data-act="report" class="tab" title="Rapport de diagnostic : partie rejouable + décisions du bot">Rapport</button>'}</div></div>
             <ol class="log" id="log"></ol>
           </div>
         </aside>
@@ -899,7 +922,7 @@ class UI {
     }); else prev.power = {};
     // Kicks posés, cartes piochées, cartes retournées
     document.querySelectorAll('.kicks [data-uid]').forEach(el => { if (!prev.kicks.has(+el.dataset.uid)) { el.classList.add('enter'); prev.kicks.add(+el.dataset.uid); this.sound.play('kick'); } });
-    const handNow = new Set(g.p(HUMAN).hand.map(c => c.uid));
+    const handNow = new Set(this.spectating ? [] : g.p(HUMAN).hand.map(c => c.uid));
     if (g.s.night) handNow.forEach(u => { if (!prev.hand.has(u)) this.fresh.add(u); });
     prev.hand = handNow;
     this.drawnOnce ??= new Set();
@@ -920,18 +943,19 @@ class UI {
       const n = i + 1, lit = n / NIGHTS;
       return `<li class="moon ${phase(n)}" title="Nuit ${n}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" class="m-dark"/><path class="m-lit" d="M12 2a10 10 0 0 1 0 20a${Math.abs(10 * (1 - 2 * lit)).toFixed(2)} 10 0 0 ${lit > 0.5 ? 1 : 0} 0-20z"/></svg><span>${n}</span></li>`;
     }).join('');
-    const score = pid => `<div class="score ${pid === HUMAN ? 'me' : 'bot'}"><span class="who">${pid === HUMAN ? 'Vous' : esc(this.oppName)}</span><span class="pts">${g.p(pid).renommee}</span><span class="unit">Renommée</span></div>`;
+    const score = pid => `<div class="score ${pid === HUMAN ? 'me' : 'bot'}"><span class="who">${pid === HUMAN ? esc(this.meName) : esc(this.oppName)}</span><span class="pts">${g.p(pid).renommee}</span><span class="unit">Renommée</span></div>`;
     return `
-      <div class="brand"><button class="btn ghost small" data-act="menu" title="${this.online ? 'Revenir à l\'accueil' : 'Quitter la partie'}">Decks</button><span>Dojo des Songes</span></div>
+      <div class="brand"><button class="btn ghost small" data-act="${this.spectating ? 'pvp-unwatch' : 'menu'}" title="${this.online ? 'Revenir à l\'accueil' : 'Quitter la partie'}">Decks</button><span>Dojo des Songes</span></div>
       <ol class="nights" aria-label="Nuits">${moons}</ol>
       <div class="phase"><span class="phase-name">${esc(s.phase)}</span>${s.night ? `<span class="first">1ᵉʳ joueur : ${esc(g.pname(s.first))}</span>` : ''}</div>
       <div class="tools">
-        ${this.online ? `<span class="pvp-clock" id="pvp-clock">${this.clockHTML()}</span>${this.pvp.opp ? '' : '<span class="pvp-off" title="Votre adversaire a perdu la connexion">Adversaire déconnecté</span>'}` : `
+        ${this.online ? `<span class="pvp-clock" id="pvp-clock">${this.clockHTML()}</span>${this.pvpStatusHTML()}` : `
         <button class="icon-btn" data-act="pause" title="${this.paused ? 'Reprendre le bot' : 'Mettre le bot en pause'}">${this.paused ? '▶' : '❚❚'}</button>
         <select id="speed-live" title="Vitesse du bot">${Object.keys(SPEEDS).map(s2 => `<option value="${s2}" ${s2 === this.prefs.speed ? 'selected' : ''}>${s2}</option>`).join('')}</select>`}
         <button class="icon-btn" data-act="mute" title="${this.sound.on ? 'Couper le son' : 'Activer le son'}">${this.sound.on ? '♪' : '✕'}</button>
         <button class="icon-btn" data-act="rules" title="Règles et raccourcis">?</button>
-        ${!s.over ? '<button class="btn ghost small forfeit" data-act="forfeit" title="Abandonner la partie">Abandonner</button>' : ''}
+        ${this.spectating ? `<span class="pvp-watching" title="${esc(`${g.pname(HUMAN)} contre ${g.pname(BOT)}`)}">👁 Spectateur</span><button class="btn ghost small" data-act="pvp-unwatch" title="Ne plus regarder la partie">Quitter</button>`
+          : !s.over ? `${this.online ? '<button class="btn ghost small" data-act="pvp-watch-link" title="Lien pour suivre la partie, sans voir les mains">👁 Inviter un spectateur</button>' : ''}<button class="btn ghost small forfeit" data-act="forfeit" title="Abandonner la partie">Abandonner</button>` : ''}
       </div>
       <div class="scores">${score(HUMAN)}${score(BOT)}</div>`;
   }
@@ -956,13 +980,13 @@ class UI {
       this.prefs.reveal && !this.online ? p.hand.map(c => this.cardHTML(c, { small: true })).join('') : p.hand.map(() => '<div class="card back small" aria-hidden="true"></div>').join('')}</div></div>` : '';
     return `
       <div class="side-head">
-        <h2>${pid === HUMAN ? 'Votre camp' : this.online ? `Camp de ${esc(this.oppName)}` : 'Camp du bot'} <small>${esc(p.deck.name)}</small></h2>
+        <h2>${pid === HUMAN ? (this.spectating ? `Camp de ${esc(this.meName)}` : 'Votre camp') : this.online ? `Camp de ${esc(this.oppName)}` : 'Camp du bot'} <small>${esc(p.deck.name)}</small></h2>
         <div class="counts">${this.fxHTML(this.playerTags(pid))}${counts}${tags}<span class="count ctrl ${ctrl > octrl ? 'lead' : ''}" title="Contrôle : somme des Auras visibles dans l'Arène"><b>${ctrl}</b>Contrôle${ctrl > octrl ? ' · mène' : ''}</span></div>
       </div>
       <div class="side-body">
         <div class="zone arena"><h3>Arène</h3><div class="row">${p.arena.map(c => this.cardHTML(c)).join('') || '<p class="empty">Aucun Perso</p>'}</div></div>
         <div class="zone supports"><h3>Soutiens</h3><div class="row">${g.supportStacks(pid).map(s => this.stackHTML(s, true)).join('') || '<p class="empty">—</p>'}</div></div>
-        <div class="zone reserve"><h3>Réserve</h3><div class="row">${p.reserve.map(c => this.cardHTML(c, { small: true, hint: g.aura(c) <= g.s.night && pid === HUMAN ? 'peut entrer' : null })).join('') || '<p class="empty">Vide</p>'}</div></div>
+        <div class="zone reserve"><h3>Réserve</h3><div class="row">${p.reserve.map(c => this.cardHTML(c, { small: true, hint: g.aura(c) <= g.s.night && pid === HUMAN && !this.spectating ? 'peut entrer' : null })).join('') || '<p class="empty">Vide</p>'}</div></div>
         ${lieuHTML}
         ${botHand}
       </div>`;
@@ -1038,7 +1062,7 @@ class UI {
     const tags = [...p.teams].map(t => `<span class="team" title="${esc(KW_HELP[t] ?? '')}">${esc(t.toLowerCase())}</span>`).join('') + (p.gold ? `<span class="team">${p.gold} or</span>` : '');
     const head = `
       <div class="mat-head">
-        <h2>${pid === HUMAN ? 'Votre tapis' : this.online ? `Tapis de ${esc(this.oppName)}` : 'Tapis du bot'} <small>${esc(p.deck.name)}</small></h2>
+        <h2>${pid === HUMAN ? (this.spectating ? `Tapis de ${esc(this.meName)}` : 'Votre tapis') : this.online ? `Tapis de ${esc(this.oppName)}` : 'Tapis du bot'} <small>${esc(p.deck.name)}</small></h2>
         <div class="counts">${this.fxHTML(this.playerTags(pid))}${tags}<span class="count ctrl ${ctrl > octrl ? 'lead' : ''}"><b>${ctrl}</b>Contrôle${ctrl > octrl ? ' · mène' : ''}</span>
         ${pid === BOT ? `<span class="count"><b>${p.hand.length}</b>Main</span>` : ''}</div>
       </div>`;
@@ -1056,7 +1080,7 @@ class UI {
       this.zone('songe', flip, deck(p.songe.length, 'Songe')),
       this.zone('fosse', flip, `<button class="pile-btn" data-act="pile" data-pid="${pid}" data-zone="fosse" title="Voir la Fosse">${top ? this.cardHTML(top, { small: true }) : ''}<span class="pile-count">${p.fosse.length}</span></button>`),
       this.zone('exil', flip, `<button class="exil-btn" data-act="pile" data-pid="${pid}" data-zone="exil" title="Voir l'Exil">${p.exil.length}</button>`),
-      this.zone('reserve', flip, `<div class="row">${p.reserve.map(x => this.cardHTML(x, { small: true, hint: g.aura(x) <= g.s.night && pid === HUMAN ? 'peut entrer' : null })).join('')}</div>`),
+      this.zone('reserve', flip, `<div class="row">${p.reserve.map(x => this.cardHTML(x, { small: true, hint: g.aura(x) <= g.s.night && pid === HUMAN && !this.spectating ? 'peut entrer' : null })).join('')}</div>`),
     ].join('');
     return `${pid === BOT ? head + botHand : ''}<div class="mat ${flip ? 'flip' : ''}"><div class="mat-bg" aria-hidden="true"></div>${zones}</div>${pid === HUMAN ? head : ''}`;
   }
@@ -1072,7 +1096,7 @@ class UI {
       const pips = Array.from({ length: Math.max(sd.max, sd.turns) }, (_, i) => `<i class="${i < sd.turns ? 'used' : ''}"></i>`).join('');
       const comboChip = combo ? `<span class="combo ${sd.comboActive ? 'on' : sd.comboBlocked ? 'blocked' : ''}">Combo ${combo.ranks.map((r, i) => `<i class="${lit[i] ? 'lit' : ''}">${r}</i>`).join('')} +${sd.comboActive ? g.comboBonus(pid) : combo.bonus}</span>` : '<span class="combo none">Pas de Combo</span>';
       return `<div class="strip-side ${pid === HUMAN ? 'me' : 'bot'} ${c.winners?.includes(pid) ? 'winner' : ''}">
-        <span class="who">${pid === HUMAN ? 'Vous' : esc(this.oppName)}</span><span class="pow" data-fx="pow-${pid}">${pw(pid)}</span>
+        <span class="who">${pid === HUMAN ? esc(this.meName) : esc(this.oppName)}</span><span class="pow" data-fx="pow-${pid}">${pw(pid)}</span>
         <span class="pips">${pips}</span>${comboChip}${this.fxHTML(this.sideTags(pid))}</div>`;
     };
     return `<div class="strip live">
@@ -1083,6 +1107,7 @@ class UI {
 
   handHTML() {
     const g = this.game, hand = [...g.p(HUMAN).hand];
+    if (this.spectating) return `<h3>Main de ${esc(this.meName)} <small>${hand.length}/10</small></h3><div class="row">${hand.map(c => this.cardHTML(c)).join('') || '<p class="empty">Main vide</p>'}</div>`;
     hand.sort((a, b) => {
       const da = g.def(a), db = g.def(b);
       return (da.type > db.type ? 1 : da.type < db.type ? -1 : 0) || (RANK_ORDER[da.rang] ?? 9) - (RANK_ORDER[db.rang] ?? 9) || db.force - da.force;
@@ -1141,6 +1166,11 @@ class UI {
   promptHTML() {
     const g = this.game, p = this.pending;
     if (g.s.over) return `<div class="prompt-body"><p class="prompt-title">Partie terminée</p></div>`;
+    if (this.spectating) {
+      const c = this.pvp.clock, who = c?.running != null ? g.P(c.running) : null;
+      const text = who == null ? 'La partie continue…' : this.pvp.offline.has(who) ? `${esc(g.pname(who))} a perdu la connexion : la partie reprend dès son retour.` : `Au tour de ${esc(g.pname(who))}…`;
+      return `<div class="prompt-body waiting"><span class="dots"></span><p>${text}</p></div>`;
+    }
     if (!p && this.online) return `<div class="prompt-body waiting"><span class="dots"></span><p>${this.pvp.opp ? `Au tour de ${esc(this.oppName)}…` : `${esc(this.oppName)} a perdu la connexion : la partie reprend dès son retour.`}</p></div>`;
     if (!p) return `<div class="prompt-body waiting"><span class="dots"></span><p>${this.paused ? 'Bot en pause' : this.thinking === 'key' ? 'Le bot Expert explore des milliers de suites possibles (15 s max)…' : this.thinking === 'kick' ? 'Le bot Expert réfléchit (6 s max)…' : 'Le bot réfléchit…'}</p></div>`;
     const { req } = p;
@@ -1384,7 +1414,7 @@ class UI {
         </div>
         <div class="bc-text ${this.kickOff(c) ? 'off' : ''}">${this.kickOff(c) ? `<p class="bc-off">${{ Contré: 'Capacité contrée', Neutralisé: 'Capacité neutralisée par une capacité adverse', Inactif: `Inactif : le combattant n'a pas le mot-clé requis (${d.kw.map(k => k.toLowerCase()).join(' / ')})` }[this.kickOff(c)]}</p>` : ''}<p class="bc-cond">${d.abType === 'DÉGÂT' ? 'Dégât' : 'Capacité'} · ${esc(d.cond)}</p><p>${esc(d.text)}</p></div>
         ${(t => (t.length ? `<div class="bc-fx">${t.map(x => `<p>${this.fxHTML([x])}<span>${esc(x.tip)}</span></p>`).join('')}</div>` : ''))(this.cardTags(c).filter(x => x.k !== 'n'))}
-        <footer>${c.owner === HUMAN ? 'À vous' : this.online ? `À ${esc(this.oppName)}` : 'Au bot'} · ${zoneLabel ?? ''}${c.faceDown ? ' · face cachée' : ''}${markers.length ? `<br>Marqueurs : ${markers.join(', ')}` : ''}</footer>
+        <footer>${c.owner === HUMAN ? (this.spectating ? `À ${esc(this.meName)}` : 'À vous') : this.online ? `À ${esc(this.oppName)}` : 'Au bot'} · ${zoneLabel ?? ''}${c.faceDown ? ' · face cachée' : ''}${markers.length ? `<br>Marqueurs : ${markers.join(', ')}` : ''}</footer>
       </article>`;
   }
 
@@ -1414,6 +1444,7 @@ class UI {
     if (m.type === 'quit') inner = `<h2>Quitter la partie ?</h2><p>La partie en cours sera perdue.</p><div class="buttons"><button class="btn primary" data-act="menu-now">Quitter</button><button class="btn ghost" data-act="close">Continuer à jouer</button></div>`;
     if (m.type === 'forfeit' && this.online) inner = `<h2>Abandonner la partie ?</h2><p>Votre adversaire gagne immédiatement. Quitter la page sans abandonner ne suffit pas : votre pendule continue de tourner, et après 3 minutes de déconnexion vous perdez par forfait.</p><div class="buttons"><button class="btn primary" data-act="forfeit-now">Abandonner</button><button class="btn ghost" data-act="close">Continuer à jouer</button></div>`;
     else if (m.type === 'forfeit') inner = `<h2>Abandonner ?</h2><p>La partie s'arrête et compte comme une défaite.</p><div class="buttons"><button class="btn primary" data-act="forfeit-now">Abandonner</button><button class="btn ghost" data-act="close">Continuer à jouer</button></div>`;
+    if (m.type === 'watch') inner = `<h2>Inviter un spectateur</h2><p>Envoyez ce lien : le spectateur suit la partie en direct, mais ne voit aucune main (ni la vôtre, ni celle de votre adversaire). Il doit se connecter avec Discord ; 5 spectateurs au plus.</p><div class="pvp-invite"><input id="watch-url" readonly value="${esc(this.watchUrl())}" onclick="this.select()"><button class="btn primary" data-act="pvp-copy-watch">Copier le lien</button></div>`;
     if (m.type === 'notice') inner = `<h2>${esc(m.title)}</h2><p>${esc(m.text)}</p><div class="buttons"><button class="btn primary" data-act="close">OK</button></div>`;
     if (m.type === 'delDeck') {
       const d = this.store.get(m.id);
@@ -1442,7 +1473,7 @@ class UI {
     }
     if (m.type === 'log') {
       inner = `<h2>Journal de la partie</h2>
-        <div class="tabs">${[['all', 'Tout'], ['fight', 'Combats'], ['me', 'Vous']].map(([f, l]) => `<button data-act="logf" data-f="${f}" class="tab ${f === this.logFilter ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="tabs">${[['all', 'Tout'], ['fight', 'Combats'], ['me', esc(this.meName)]].map(([f, l]) => `<button data-act="logf" data-f="${f}" class="tab ${f === this.logFilter ? 'on' : ''}">${l}</button>`).join('')}</div>
         <ol class="log full" tabindex="0">${this.logHTML()}</ol>
         ${m.note ? `<p class="hint good">${esc(m.note)}</p>` : ''}
         <div class="buttons"><button class="btn primary" data-act="copy-log">Copier</button>${this.downloads ? '<button class="btn" data-act="dl-log">Télécharger (.txt)</button>' : ''}<button class="btn ghost" data-act="close">Fermer</button></div>`;
@@ -1476,6 +1507,7 @@ class UI {
       body = `
         <p>Affrontez d'autres joueurs : partagez un lien d'invitation, votre adversaire le rejoint. Il faut un compte Discord (seuls votre identifiant, votre pseudo et votre avatar sont utilisés).</p>
         ${v.invite ? '<p class="hint good">Vous avez reçu une invitation : connectez-vous pour la rejoindre.</p>' : ''}
+        ${v.watch ? '<p class="hint good">Vous avez reçu un lien pour regarder une partie : connectez-vous pour la suivre.</p>' : ''}
         <div class="match-go">${v.discord ? '<button class="btn primary big" data-act="pvp-login">Se connecter avec Discord</button>' : '<p class="hint">Connexion Discord indisponible pour le moment.</p>'}</div>
         ${v.devLogin ? '<div class="opts"><label>Connexion factice (développement) <input id="pvp-dev-name" maxlength="24" placeholder="Pseudo"></label><button class="btn" data-act="pvp-dev-login">Se connecter</button></div>' : ''}`;
     } else if (v.room) {
@@ -1484,6 +1516,11 @@ class UI {
         <p>Salon ${v.room.mode === 'open' ? '<b>deck ouvert</b>' : '<b>casu</b>'} créé. Envoyez ce lien à votre adversaire : il ne sert qu'une fois et expire dans ${Math.ceil(left / 60000)} min.</p>
         <div class="pvp-invite"><input readonly value="${esc(this.inviteUrl())}" onclick="this.select()"><button class="btn primary" data-act="pvp-copy">Copier le lien</button></div>
         <div class="match-go"><span class="dots"></span> En attente de l'adversaire… <button class="btn ghost" data-act="pvp-cancel">Annuler le salon</button></div>`;
+    } else if (v.watch) {
+      // Regarder une partie : aucun deck requis
+      body = `
+        <p class="store-note">Connecté : <b>${esc(v.user.name)}</b></p>
+        <div class="match-go"><p class="hint good">Vous êtes invité à regarder une partie.</p><button class="btn primary big" data-act="pvp-watch">Regarder la partie</button><button class="btn ghost" data-act="pvp-forget-watch">Ignorer le lien</button></div>`;
     } else {
       body = `
         <p class="store-note">Connecté : <b>${esc(v.user.name)}</b></p>
@@ -1500,12 +1537,18 @@ class UI {
   }
 
   inviteUrl() { return this.pvp.room ? `${location.origin}${location.pathname}?invite=${encodeURIComponent(this.pvp.room.invite)}` : ''; }
-  saveInviteForLogin() { if (this.pvp.invite) sessionStorage.setItem('dojo-pvp-invite', this.pvp.invite); }
+  watchUrl() { return this.pvp.myWatch ? `${location.origin}${location.pathname}?watch=${encodeURIComponent(this.pvp.myWatch)}` : ''; }
+  saveInviteForLogin() {
+    if (this.pvp.invite) sessionStorage.setItem('dojo-pvp-invite', this.pvp.invite);
+    if (this.pvp.watch) sessionStorage.setItem('dojo-pvp-watch', this.pvp.watch);
+  }
 
   netConnect() {
     this.net ??= new NetClient({
       onMessage: m => this.onNet(m),
       onStatus: (st, code) => {
+        // Reconnexion d'un spectateur : on redemande la partie regardée
+        if (st === 'open' && this.pvp.watching) this.net.send({ type: 'watch', token: this.pvp.watching });
         if (st === 'closed' && code === 4000) this.pvpNotice('Partie ouverte sur un autre appareil ou onglet.');
         if (st === 'closed' && code === 4001) { this.pvp.user = null; this.pvpNotice('Votre session a été fermée. Reconnectez-vous.'); }
       },
@@ -1549,7 +1592,24 @@ class UI {
       case 'start': this.startOnline(m); break;
       case 'state': if (g) { g.load(m.view); this.scheduleRender(); } break;
       case 'ask': if (g) this.onlineAsk(m); break;
-      case 'clock': v.clock = { ...m, at: Date.now() }; this.tickClock(); break;
+      case 'clock': v.clock = { ...m, at: Date.now() }; this.tickClock(); if (this.spectating) this.scheduleRender(); break; // spectateur : « Au tour de X… » suit la pendule
+      case 'spectate': v.watching = v.watch ?? v.watching; v.watch = null; this.startOnline({ ...m, you: m.side, spectator: true }); break;
+      case 'spectators': this.onSpectators(m.list ?? []); break;
+      case 'player': if (g?.spectator) {
+        const pid = g.P(m.pid), was = v.offline.has(pid);
+        if (m.connected) v.offline.delete(pid); else v.offline.add(pid);
+        // « connecté » peut arriver sans déconnexion annoncée : pas de toast dans ce cas
+        if (!m.connected && !was) this.toast(`${g.pname(pid)} a perdu la connexion`, pid);
+        if (m.connected && was) this.toast(`${g.pname(pid)} est de retour`, pid);
+        this.render();
+      } break;
+      case 'unwatched':
+        // left : réponse à notre propre « unwatch », le plateau est déjà quitté
+        if (m.reason === 'left' || !(v.watching || this.spectating)) break;
+        v.watching = null;
+        if (this.spectating) this.leaveOnline();
+        this.pvpNotice(m.reason === 'seated' ? 'Vous avez rejoint un salon : vous ne regardez plus la partie.' : 'Partie ouverte dans un autre onglet.');
+        break;
       case 'opponent': v.opp = m.connected; if (g) { this.toast(m.connected ? `${this.oppName} est de retour` : `${this.oppName} a perdu la connexion`, BOT); this.render(); } break;
       case 'event': if (g) this.onlineEvent(m.name, m.data); break;
       case 'over': this.onlineOver(m); break;
@@ -1558,6 +1618,9 @@ class UI {
         if (m.seq != null && this.lastAsk?.seq === m.seq && g) { this.onlineAsk(this.lastAsk.raw); this.toast('Réponse refusée par le serveur : choisissez de nouveau.'); break; }
         if (m.error === 'invite-invalid') v.invite = null;
         if (m.error === 'invite-expired') v.room = null;
+        if (/^watch-/.test(m.error)) v.watch = null;
+        // Un « watch » refusé retire aussi le serveur de la partie qu'on regardait
+        if ((/^watch-/.test(m.error) || m.error === 'already-in-game') && v.watching) { v.watching = null; if (this.spectating) this.leaveOnline(); }
         if (m.error !== 'not-playing') this.pvpNotice(PVP_ERRORS[m.error] ? `${PVP_ERRORS[m.error]}${m.detail ? ` ${m.detail}` : ''}` : `Erreur : ${m.error}`);
         break;
     }
@@ -1565,10 +1628,14 @@ class UI {
 
   startOnline(m) {
     const v = this.pvp;
-    v.room = null; v.invite = null; v.msg = null; v.opp = true;
+    if (!m.spectator) { v.room = null; v.invite = null; v.myWatch = m.watch ?? null; } else v.myWatch = null;
+    v.msg = null; v.opp = true; v.offline = new Set();
+    // Liste des spectateurs : à la reprise ou en arrivant comme spectateur, la première liste reçue n'annonce personne
+    v.spectators = m.resumed || m.spectator ? null : [];
+    this.clearSpecTimers();
     let myDeck = null;
-    try { myDeck = this.store.get(localStorage.getItem('dojo-pvp-deck')); } catch { /* stockage indisponible */ }
-    const game = new RemoteView({ names: m.names, you: m.you, mode: m.mode, myDeck: myDeck ? { name: myDeck.name, groupe: [...myDeck.groupe] } : { name: 'Votre deck', groupe: [] } });
+    if (!m.spectator) try { myDeck = this.store.get(localStorage.getItem('dojo-pvp-deck')); } catch { /* stockage indisponible */ }
+    const game = new RemoteView({ names: m.names, you: m.you, mode: m.mode, spectator: !!m.spectator, myDeck: myDeck ? { name: myDeck.name, groupe: [...myDeck.groupe] } : { name: 'Votre deck', groupe: [] } });
     this.screen = 'game';
     this.pool?.reset();
     this.thinking = null;
@@ -1608,6 +1675,8 @@ class UI {
   async onlineOver(m) {
     const g = this.online ? this.game : null;
     this.pvp.clock = null;
+    if (m.spectator) this.pvp.watching = null; // le serveur a fermé les liens de la partie
+    if (m.spectator && !g?.spectator) return;
     if (!g) { this.pvpNotice(m.aborted ? `Votre dernière partie a été annulée (${m.aborted}).` : 'Votre dernière partie est terminée.', false); return; }
     const P = x => g.P(x);
     const scores = m.result ? (g.you === 0 ? m.result.scores : [...m.result.scores].reverse()) : [g.p(HUMAN).renommee, g.p(BOT).renommee];
@@ -1627,6 +1696,8 @@ class UI {
   /** Quitter le plateau d'une partie en ligne terminée (ou abandonnée). */
   leaveOnline() {
     this.game = null; this.pending = null; this.lastAsk = null;
+    Object.assign(this.pvp, { watching: null, spectators: [], myWatch: null, offline: new Set() });
+    this.clearSpecTimers();
     document.querySelector('.end')?.remove();
     this.closeModal();
     this.renderSetup();
@@ -1638,8 +1709,39 @@ class UI {
     const t = c.remaining.map((x, pid) => (c.running === pid ? x - (Date.now() - c.at) : x));
     const me = this.game.you, mine = t[me], theirs = t[1 - me];
     const run = pid => (c.running === pid ? ' run' : '');
+    if (this.spectating) return `<span class="clk${run(me)}" title="Temps de ${esc(this.game.pname(HUMAN))}">⏱ ${fmtClock(mine)}</span><span class="clk${run(1 - me)}" title="Temps de ${esc(this.oppName)}">${fmtClock(theirs)}</span>`;
     return `<span class="clk me${run(me)} ${mine < 60000 ? 'low' : ''}" title="Votre temps de réflexion">⏱ ${fmtClock(mine)}</span><span class="clk${run(1 - me)}" title="Temps de ${esc(this.oppName)}">${fmtClock(theirs)}</span>`;
   }
+
+  /** Barre de partie en ligne : joueur déconnecté, nombre de spectateurs (pseudos au survol). */
+  pvpStatusHTML() {
+    const v = this.pvp, g = this.game, list = v.spectators ?? [];
+    const off = this.spectating ? [...v.offline].map(pid => `<span class="pvp-off" title="${esc(g.pname(pid))} a perdu la connexion">${esc(g.pname(pid))} déconnecté</span>`).join('')
+      : v.opp ? '' : '<span class="pvp-off" title="Votre adversaire a perdu la connexion">Adversaire déconnecté</span>';
+    return `${off}${list.length ? `<span class="pvp-spec" title="${esc(list.map(x => x.name).join(', '))}">👁 ${list.length}</span>` : ''}`;
+  }
+
+  /** Nouvelle liste des spectateurs : compteur tout de suite, toasts d'arrivée et de départ (départ différé de 5 s). */
+  onSpectators(list) {
+    const v = this.pvp, before = v.spectators;
+    v.spectators = list;
+    if (!this.online) return;
+    if (before) {
+      const now = new Set(list.map(x => x.id)), had = new Set(before.map(x => x.id));
+      for (const x of list) {
+        if (had.has(x.id)) continue;
+        // Revenu avant la fin du délai (rechargement, coupure) : ni départ ni arrivée
+        if (this.specLeft.has(x.id)) { clearTimeout(this.specLeft.get(x.id)); this.specLeft.delete(x.id); } else this.toast(`${x.name} regarde la partie`);
+      }
+      for (const x of before) {
+        if (now.has(x.id) || this.specLeft.has(x.id)) continue;
+        this.specLeft.set(x.id, setTimeout(() => { this.specLeft.delete(x.id); if (this.online) this.toast(`${x.name} a quitté`); }, 5000));
+      }
+    }
+    this.render();
+  }
+
+  clearSpecTimers() { for (const t of this.specLeft.values()) clearTimeout(t); this.specLeft.clear(); }
 
   tickClock() {
     if (this.online && !this.game.s.over) { const el = $('#pvp-clock'); if (el) el.innerHTML = this.clockHTML(); }
@@ -1654,7 +1756,8 @@ class UI {
     const g = this.game, r = g.s.result, s = this.stats;
     if (!r) return;
     const why = { time: ' au temps', abandon: ' par abandon', disconnect: ' par forfait' }[r.reason] ?? '';
-    const msg = r.aborted ? 'Partie annulée' : this.online && r.reason ? (r.winner === HUMAN ? `Victoire${why}` : `Défaite${why}`)
+    const winName = r.winner != null ? g.pname(r.winner) : '';
+    const msg = r.aborted ? 'Partie annulée' : this.spectating ? (r.winner != null ? `${esc(winName)} gagne${why}` : 'Match nul') : this.online && r.reason ? (r.winner === HUMAN ? `Victoire${why}` : `Défaite${why}`)
       : r.forfeit ? 'Abandon' : r.winner === HUMAN ? 'Victoire' : r.winner === BOT ? 'Défaite' : 'Match nul';
     const hist = [[0, 0], ...g.s.history];
     const max = Math.max(1, ...hist.flat());
@@ -1663,9 +1766,9 @@ class UI {
     el.className = 'end';
     el.innerHTML = `
       <div class="end-card">
-        <p class="eyebrow">${r.aborted ? esc(r.aborted) : r.forfeit || r.reason ? `Nuit ${g.s.night}` : 'Fin de la sixième nuit'} · ${this.online ? `contre ${esc(this.oppName)}` : `vs ${esc(g.p(BOT).deck.name)}`}</p>
+        <p class="eyebrow">${r.aborted ? esc(r.aborted) : r.forfeit || r.reason ? `Nuit ${g.s.night}` : 'Fin de la sixième nuit'} · ${this.spectating ? `${esc(this.meName)} contre ${esc(this.oppName)}` : this.online ? `contre ${esc(this.oppName)}` : `vs ${esc(g.p(BOT).deck.name)}`}</p>
         <h2>${msg}</h2>
-        <p class="end-score"><span>Vous ${r.scores[0]}</span><span>${r.scores[1]} ${esc(this.oppName)}</span></p>
+        <p class="end-score"><span>${esc(this.meName)} ${r.scores[0]}</span><span>${r.scores[1]} ${esc(this.oppName)}</span></p>
         ${this.online && r.fair != null ? `<p class="hint ${r.fair ? 'good' : 'bad'}">${r.fair ? '✔ Mélange vérifié : la graine révélée correspond à l\'engagement publié avant la partie.' : '✘ La graine révélée ne correspond pas à l\'engagement.'}</p>` : ''}
         <svg class="spark" viewBox="0 0 300 130" role="img" aria-label="Renommée par nuit">
           ${hist.map((_, i) => `<text x="${(i / (hist.length - 1)) * 260 + 20}" y="126" text-anchor="middle">${i || ''}</text>`).join('')}
@@ -1680,7 +1783,7 @@ class UI {
         <div class="buttons">${this.online ? '<button class="btn primary" data-act="menu-now">Retour à l\'accueil</button><button class="btn" data-act="full-log" title="Revoir toute la partie, coup par coup">Journal</button>' : '<button class="btn primary" data-act="rematch">Rejouer</button><button class="btn" data-act="full-log" title="Revoir toute la partie, coup par coup">Journal</button><button class="btn" data-act="report" title="Rapport de diagnostic : partie rejouable + décisions du bot">Rapport</button><button class="btn ghost" data-act="menu-now">Changer de decks</button>'}</div>
       </div>`;
     document.querySelector('.game').appendChild(el);
-    if (r.winner === HUMAN) { this.particles.confetti(['#ffb44c', FAM_COLOR[deckFamily(g.p(HUMAN).deck)], '#fff', '#c08bff']); this.sound.play('combo'); }
+    if (r.winner === HUMAN && !this.spectating) { this.particles.confetti(['#ffb44c', FAM_COLOR[deckFamily(g.p(HUMAN).deck)], '#fff', '#c08bff']); this.sound.play('combo'); }
   }
 }
 

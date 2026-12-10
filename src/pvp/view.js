@@ -13,12 +13,16 @@
 //  - chaque carte visible porte une poignée opaque `h`, propre à chaque
 //    joueur, renouvelée chaque fois que la carte redevient visible pour
 //    lui (on ne suit pas une carte à travers une zone cachée) ;
-//  - lignes de journal « secrètes » : texte masqué pour l'adversaire.
+//  - lignes de journal « secrètes » : texte masqué pour l'adversaire ;
+//  - vue neutre des spectateurs (`viewer = SPECTATOR`) : ni main ni carte cachée des deux camps.
 // ─────────────────────────────────────────────────────────────
 import { CARDS, LIEUX } from '../data.js';
 
 // Node 18 n'expose pas `crypto` en global (Node ≥ 20 et les navigateurs, si)
 const webcrypto = globalThis.crypto ?? (await import('node:crypto')).webcrypto;
+
+/** Identifiant de point de vue des spectateurs (ni joueur 0, ni joueur 1). */
+export const SPECTATOR = 2;
 
 const HIDDEN_PILES = new Set(['songe', 'groupe']);
 
@@ -28,9 +32,9 @@ const randomHandle = () => {
   return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
 };
 
-/** Poignées opaques des cartes, une table par joueur. */
+/** Poignées opaques des cartes, une table par joueur puis une pour les spectateurs. */
 export class HandleMap {
-  constructor() { this.seen = [new Map(), new Map()]; }
+  constructor() { this.seen = [new Map(), new Map(), new Map()]; }
   /** Poignée de `card` pour `viewer` (null si la carte lui est cachée). */
   get(viewer, card, visible) {
     const m = this.seen[viewer], e = m.get(card.uid);
