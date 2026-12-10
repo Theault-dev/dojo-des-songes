@@ -119,6 +119,7 @@ export function createRemoteGame({ decks, names, seed, first = null, openDecks =
     if (shared.replay.length) return;
     for (const pid of [0, 1]) send(pid, { type: 'state', view: view(pid) });
     if (spectators?.has()) spectators.send({ type: 'state', view: spectatorView() });
+    else handles.seen[SPECTATOR].clear(); // plus personne : pas de suivi d'une carte à travers une zone cachée
   };
   const onUpdate = () => { if (!scheduled) { scheduled = true; queueMicrotask(flush); } };
   const onEvent = (name, data) => {

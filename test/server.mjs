@@ -444,6 +444,13 @@ assert.equal(srv.lobby.byUser.size, 0, 'comptes encore rattachés');
   b.close();
   assert.deepEqual(await carl2.next(m => m.type === 'player'), { type: 'player', pid: 1, connected: false });
 
+  // Arrivée après la déconnexion d'un joueur : le spectateur est prévenu
+  const late = await open(S1);
+  late.send({ type: 'watch', token: startA.watch });
+  await late.type('spectate');
+  assert.deepEqual(await late.type('player'), { type: 'player', pid: 1, connected: false });
+  await shut(late);
+
   // Fin : résultat aux spectateurs, jeton invalide ensuite
   a2.send({ type: 'concede' });
   for (const c of [carl2, s2]) {

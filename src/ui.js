@@ -769,9 +769,15 @@ class UI {
         this.stats.combats++;
         d.winners.forEach(w => this.stats.won[w]++);
         const me = d.winners.includes(HUMAN), them = d.winners.includes(BOT);
-        this.sound.play(me ? 'win' : 'lose');
         const [mine, theirs] = d.att === HUMAN ? [d.pa, d.pb] : [d.pb, d.pa];
-        this.banner(me && them ? 'Égalité' : me ? 'Victoire' : 'Défaite', `${mine} — ${theirs}`, me && !them ? 'good' : !me ? 'bad' : '');
+        if (this.spectating) {
+          // Vue neutre : ni victoire ni défaite, ni son associé
+          this.sound.play('turn');
+          this.banner(me && them ? 'Égalité' : `${g.pname(me ? HUMAN : BOT)} remporte le combat`, `${mine} — ${theirs}`);
+        } else {
+          this.sound.play(me ? 'win' : 'lose');
+          this.banner(me && them ? 'Égalité' : me ? 'Victoire' : 'Défaite', `${mine} — ${theirs}`, me && !them ? 'good' : !me ? 'bad' : '');
+        }
         this.fxQueue.push(() => d.winners.forEach(w => this.particles.burst($(`[data-fx="pow-${w}"]`), { color: [FAM_COLOR[deckFamily(g.p(w).deck)], '#ffb44c'], count: 45, up: true, spread: 2.2 })));
         break;
       }
@@ -980,7 +986,7 @@ class UI {
       <div class="side-body">
         <div class="zone arena"><h3>Arène</h3><div class="row">${p.arena.map(c => this.cardHTML(c)).join('') || '<p class="empty">Aucun Perso</p>'}</div></div>
         <div class="zone supports"><h3>Soutiens</h3><div class="row">${g.supportStacks(pid).map(s => this.stackHTML(s, true)).join('') || '<p class="empty">—</p>'}</div></div>
-        <div class="zone reserve"><h3>Réserve</h3><div class="row">${p.reserve.map(c => this.cardHTML(c, { small: true, hint: g.aura(c) <= g.s.night && pid === HUMAN ? 'peut entrer' : null })).join('') || '<p class="empty">Vide</p>'}</div></div>
+        <div class="zone reserve"><h3>Réserve</h3><div class="row">${p.reserve.map(c => this.cardHTML(c, { small: true, hint: g.aura(c) <= g.s.night && pid === HUMAN && !this.spectating ? 'peut entrer' : null })).join('') || '<p class="empty">Vide</p>'}</div></div>
         ${lieuHTML}
         ${botHand}
       </div>`;
@@ -1074,7 +1080,7 @@ class UI {
       this.zone('songe', flip, deck(p.songe.length, 'Songe')),
       this.zone('fosse', flip, `<button class="pile-btn" data-act="pile" data-pid="${pid}" data-zone="fosse" title="Voir la Fosse">${top ? this.cardHTML(top, { small: true }) : ''}<span class="pile-count">${p.fosse.length}</span></button>`),
       this.zone('exil', flip, `<button class="exil-btn" data-act="pile" data-pid="${pid}" data-zone="exil" title="Voir l'Exil">${p.exil.length}</button>`),
-      this.zone('reserve', flip, `<div class="row">${p.reserve.map(x => this.cardHTML(x, { small: true, hint: g.aura(x) <= g.s.night && pid === HUMAN ? 'peut entrer' : null })).join('')}</div>`),
+      this.zone('reserve', flip, `<div class="row">${p.reserve.map(x => this.cardHTML(x, { small: true, hint: g.aura(x) <= g.s.night && pid === HUMAN && !this.spectating ? 'peut entrer' : null })).join('')}</div>`),
     ].join('');
     return `${pid === BOT ? head + botHand : ''}<div class="mat ${flip ? 'flip' : ''}"><div class="mat-bg" aria-hidden="true"></div>${zones}</div>${pid === HUMAN ? head : ''}`;
   }

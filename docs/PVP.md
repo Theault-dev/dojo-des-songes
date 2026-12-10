@@ -49,7 +49,7 @@ Le moteur ne pose une question de contre (`offerCounter`) que si le joueur a un 
 - Déconnexion : la pendule continue, délai de grâce de 3 à 5 minutes, puis forfait.
 - Nettoyage toutes les minutes : invitations expirées, salons vides, parties inactives (forfait ou annulation). Les parties non classées terminées sont supprimées après quelques jours.
 - Lien spectateur (`?watch=…`) : un par siège, proposé à chaque joueur pendant la partie. Vue neutre (ni main, ni carte cachée d'aucun camp, lignes de journal secrètes masquées), sans différé : réservé aux parties amicales.
-- Spectateurs : connexion Discord obligatoire, 5 au plus par partie. Un compte ne compte qu'une fois (un onglet plus récent remplace l'ancien ; un compte qui prend un siège ailleurs cesse de regarder). Un spectateur ne peut ni répondre, ni abandonner, ni créer, ni rejoindre.
+- Spectateurs : connexion Discord obligatoire, 5 au plus par partie. Un compte ne compte qu'une fois (un onglet plus récent remplace l'ancien ; un compte qui prend un siège ailleurs cesse de regarder). Un spectateur ne peut ni répondre, ni abandonner, ni annuler, ni créer, ni rejoindre. Les liens spectateur cessent de fonctionner à la fin de la partie.
 - La liste des spectateurs (avec un identifiant opaque par partie) est envoyée à tous à chaque arrivée et à chaque départ ; une connexion perdue est retirée aussitôt. Les liens survivent à un redémarrage du serveur (jetons dans le snapshot).
 - Différé et masquage jusqu'à la fin : à faire avant tout mode classé ou tournoi.
 

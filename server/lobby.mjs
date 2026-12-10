@@ -328,6 +328,8 @@ export class Lobby {
     st.watch = room;
     this.watching.set(uid, room);
     this.send(st.conn, { type: 'spectate', names: room.seats.map(s => s.name), mode: room.mode, side: ref.side, commit: room.commit });
+    // Un joueur déjà déconnecté : le spectateur qui arrive doit le savoir
+    room.seats.forEach((s, pid) => { if (s && s.conn == null) this.send(st.conn, { type: 'player', pid, connected: false }); });
     this.send(st.conn, { type: 'state', view: room.rg.spectatorView() });
     this.send(st.conn, this.clockMsg(room));
     this.sendSpectators(room);
