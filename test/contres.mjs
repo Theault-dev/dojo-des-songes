@@ -155,6 +155,17 @@ for (const counter of [false, true]) {
   // Le bot redirige vers une carte de l'adversaire plutôt que vers la sienne
   assert.equal(new Bot().huam(g, 1, { ctx: { original: huam }, options: [...[card(1, 'JERZEY1'), toro].map(c => ({ id: c.uid, card: c })), { id: 'none' }] }), toro.uid);
 }
+// Huam ne redirige pas vers un Perso rendu inciblable par Boîte invisible (Alana) : c'est le joueur de Huam qui cible
+{
+  const { g, card } = setup([['LOCKI', 'TORO'], ['HUAM', 'JERZEY1']], [['non'], []]);
+  const [huam, toro, locki] = [card(1, 'HUAM'), card(0, 'TORO'), card(0, 'LOCKI')];
+  toro.tmp.nightInciblable = true;
+  let opts;
+  const ask = g.agents[1].ask.bind(g.agents[1]);
+  g.agents[1].ask = (g2, pid, req) => (req.kind === 'huam' ? (opts = req.options.filter(o => o.card).map(o => o.card), locki.uid) : ask(g2, pid, req));
+  assert.equal(await onTargeted(g, 0, huam, [huam, card(1, 'JERZEY1')]), locki);
+  assert(!opts.includes(toro) && opts.includes(locki), opts.map(c => c.id).join());
+}
 // Asmodheus : le perdant choisit l'ordre sous le Groupe de son combattant et des Persos renvoyés
 {
   const { g, card } = setup([['ASMODHEUS'], ['TORO', 'JERZEY1', 'HUAM']]);

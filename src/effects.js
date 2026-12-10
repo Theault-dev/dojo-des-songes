@@ -1061,7 +1061,7 @@ export async function onTargetedAll(g, actor, targets) {
   const owner = targets[0].owner;
   const out = [...targets];
   if (huamReady(g, owner)) {
-    const dest = t => sameTypeCards(g, actor, t).filter(x => !out.includes(x) && !g.isInciblable(x, actor));
+    const dest = t => sameTypeCards(g, actor, t).filter(x => !out.includes(x) && !g.isInciblable(x, owner));
     const from = out.filter(t => dest(t).length);
     const t = from.length ? await g.chooseCard(owner, 'huamPick', 'Huam : détourner l\'un des Kicks ciblés ?', from, { optional: true }) : null;
     const to = t && await huamRedirect(g, actor, t, []);
@@ -1081,7 +1081,7 @@ const huamReady = (g, owner) => !!huamOf(g, owner) && !g.usedTonight(owner, 'Ret
 async function huamRedirect(g, actor, t, own) {
   const owner = t.owner, huam = huamOf(g, owner);
   if (!huam || g.usedTonight(owner, 'Retour de balançoire')) return null;
-  const cands = [...own, ...sameTypeCards(g, actor, t).filter(x => !g.isInciblable(x, actor))];
+  const cands = [...own, ...sameTypeCards(g, actor, t).filter(x => !g.isInciblable(x, owner))];
   if (!cands.length) return null;
   const pick = await g.chooseCard(owner, 'huam', `Huam : rediriger « ${g.label(t)} » vers une autre carte ?`, cands, { optional: true, ctx: { original: t } });
   if (!pick) return null;
