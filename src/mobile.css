@@ -18,6 +18,9 @@
 
   /* ── Partie : une seule page, sans défilement ── */
   html:has(.game), body:has(.game) { overflow: hidden; height: 100%; }
+  /* Chrome Android, barre d'adresse masquée : 100 % reste la hauteur AVEC la barre (≈ 100 px de moins que l'écran),
+     et le body, qui coupe ce qui dépasse, tronquait le bas du jeu sans rien laisser défiler. La hauteur réelle : 100dvh */
+  @supports (height: 1dvh) { html:has(.game), body:has(.game) { height: 100dvh; } }
   body:has(.game) { padding-block: 0; margin: 0; }
   .game { display: flex; flex-direction: column; gap: 4px; height: 100vh; padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
   @supports (height: 1dvh) { .game { height: 100dvh; } }
