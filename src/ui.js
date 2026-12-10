@@ -1118,6 +1118,7 @@ class UI {
     if (req.kind === 'enter') return `Aura ${g.aura(o.card)}`;
     // Mulligan : l'ordre de sélection est, pile par pile, l'ordre de remise sous la pile (R69)
     if (req.kind === 'mulligan') { const r = this.mulliganRank(req, o.id); return r ? `${r.pile} n° ${r.n}` : null; }
+    if (req.kind === 'groupeOrder') { const i = [...(this.pending?.selected ?? [])].indexOf(o.id); return i < 0 ? null : `Sous le Groupe n° ${i + 1}`; }
     return null;
   }
 

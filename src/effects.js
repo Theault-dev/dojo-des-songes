@@ -956,11 +956,12 @@ export const COMBO_CAPS = {
     const t = last ? await g.target(pid, [last], 'Dernier Kick adverse') : null;
     if (t) { t.base = 0; t.rang = null; g.log(`${g.label(t)} perd son Rang et sa Force de base.`, pid); }
   },
-  PREVICE: (g, pid) => {
-    const ks = g.ownKicks(opp(pid)).filter(k => !g.isInciblable(k, pid));
+  // « Ciblez tous les Kicks adverses posés » : Huam peut en détourner un (décision utilisateur)
+  PREVICE: async (g, pid) => {
+    const ks = await onTargetedAll(g, pid, g.ownKicks(opp(pid)).filter(k => !g.isInciblable(k, pid)));
     ks.forEach(k => { k.base = 0; });
-    pingPiege(g, opp(pid), ks.length);
-    g.log('Les Kicks adverses ciblés ont une Force de base de 0.', pid);
+    g.log(ks.length && ks.every(k => k.owner !== pid) ? 'Les Kicks adverses ciblés ont une Force de base de 0.'
+      : `Force de base à 0 : ${ks.map(k => g.label(k)).join(', ')}.`, pid);
   },
   TORO: (g, pid) => {
     const f = g.fighter(opp(pid));
@@ -1044,26 +1045,54 @@ function pingPiege(g, victim, n = 1) {
 
 export async function onTargeted(g, actor, t, valid) {
   const owner = t.owner;
-  const huam = g.p(owner).arena.find(c => c.id === 'HUAM' && g.persoCanAct(c));
-  if (huam && !g.usedTonight(owner, 'Retour de balançoire')) {
-    const sameType = sameTypeCards(g, owner, t).filter(x => x !== t && valid.includes(x));
-    if (sameType.length) {
-      const pick = await g.chooseCard(owner, 'huam', `Huam : rediriger « ${g.label(t)} » vers une autre carte ?`, sameType, { optional: true, ctx: { original: t } });
-      if (pick) {
-        // R56 : la redirection est une capacité activée, donc contrable ; contrée, la cible reste la même
-        g.markUsed(owner, 'Retour de balançoire');
-        g.log(`${g.pname(owner)} active Retour de balançoire : la cible devient ${g.label(pick)}.`, owner);
-        if (await g.offerCounter(actor, { kind: 'capacity', by: owner, source: huam, label: 'Retour de balançoire' }))
-          g.log(`Retour de balançoire est contré : la cible reste ${g.label(t)}.`, owner);
-        else {
-          g.emit('redirect', { pid: owner, from: g.label(t), to: g.label(pick) });
-          t = pick;
-        }
-      }
-    }
-  }
+  // Texte officiel : « changer la carte ciblée par une autre » du même type, la sienne ou une carte adverse
+  const to = await huamRedirect(g, actor, t, sameTypeCards(g, owner, t).filter(x => x !== t && valid.includes(x)));
+  if (to) t = to;
   if (['arena', 'reserve', 'kicks', 'supports'].includes(t.zone)) pingPiege(g, owner);
   return t;
+}
+
+/**
+ * Plusieurs cartes ciblées d'un coup (Prévice : tous les Kicks adverses). Huam en détourne une au choix
+ * de son propriétaire vers une autre carte du même type, non ciblée. Renvoie la liste finale des cibles.
+ */
+export async function onTargetedAll(g, actor, targets) {
+  if (!targets.length) return targets;
+  const owner = targets[0].owner;
+  const out = [...targets];
+  if (huamReady(g, owner)) {
+    const dest = t => sameTypeCards(g, actor, t).filter(x => !out.includes(x) && !g.isInciblable(x, actor));
+    const from = out.filter(t => dest(t).length);
+    const t = from.length ? await g.chooseCard(owner, 'huamPick', 'Huam : détourner l\'un des Kicks ciblés ?', from, { optional: true }) : null;
+    const to = t && await huamRedirect(g, actor, t, []);
+    if (to) out[out.indexOf(t)] = to;
+  }
+  pingPiege(g, owner, targets.length);
+  return out;
+}
+
+const huamOf = (g, owner) => g.p(owner).arena.find(c => c.id === 'HUAM' && g.persoCanAct(c));
+const huamReady = (g, owner) => !!huamOf(g, owner) && !g.usedTonight(owner, 'Retour de balançoire');
+
+/**
+ * Retour de balançoire : le propriétaire de `t` peut la remplacer par `own` (ses autres cartes valides) ou par
+ * une carte du même type de celui qui cible. R56 : la redirection est contrable ; contrée, la cible reste `t`.
+ */
+async function huamRedirect(g, actor, t, own) {
+  const owner = t.owner, huam = huamOf(g, owner);
+  if (!huam || g.usedTonight(owner, 'Retour de balançoire')) return null;
+  const cands = [...own, ...sameTypeCards(g, actor, t).filter(x => !g.isInciblable(x, actor))];
+  if (!cands.length) return null;
+  const pick = await g.chooseCard(owner, 'huam', `Huam : rediriger « ${g.label(t)} » vers une autre carte ?`, cands, { optional: true, ctx: { original: t } });
+  if (!pick) return null;
+  g.markUsed(owner, 'Retour de balançoire');
+  g.log(`${g.pname(owner)} active Retour de balançoire : la cible devient ${g.label(pick)}.`, owner);
+  if (await g.offerCounter(actor, { kind: 'capacity', by: owner, source: huam, label: 'Retour de balançoire' })) {
+    g.log(`Retour de balançoire est contré : la cible reste ${g.label(t)}.`, owner);
+    return null;
+  }
+  g.emit('redirect', { pid: owner, from: g.label(t), to: g.label(pick) });
+  return pick;
 }
 
 function sameTypeCards(g, owner, t) {
@@ -1225,7 +1254,8 @@ export function availableDamages(g, w) {
     const spec = DAMAGES[id];
     const onTarget = spec.onTarget && (t => spec.onTarget(g, w, t));
     return { id, label, card, cost, onTarget,
-      apply: async target => { if (onTarget && target?.zone === 'arena') await onTarget(target); if (spec.extra) await spec.extra(g, w, target); } };
+      apply: spec.apply ? target => spec.apply(g, w, target)
+        : async target => { if (onTarget && target?.zone === 'arena') await onTarget(target); if (spec.extra) await spec.extra(g, w, target); } };
   };
   for (const k of g.ownKicks(w))
     if (g.def(k).abType === 'DÉGÂT' && g.kickCondMet(k, g.s.combat.tieKw?.[w]) && !k.countered && !k.silenced && DAMAGES[k.id]) out.push(mk(k.id, g.def(k).name, k));
@@ -1266,16 +1296,18 @@ export const DAMAGES = {
       const c = await g.chooseCard(l, 'lowestToReserve', "Aurora Annihilation : votre Perso d'Aura la plus basse va dans la Réserve", lowestAura(g, arena));
       if (c) g.toReserve(c, w);
     } },
+  // Combattant et Persos repartent ensemble : l'adversaire choisit leur ordre sous le Groupe
   ASMODHEUS: {
     onTarget: (g, w, t) => g.underGroupe(t, w),
-    extra: (g, w) => {
+    apply: (g, w, t) => {
       const l = opp(w), cap = g.s.combat.targetAura ?? 0;
-      g.visibleArena(l).filter(c => g.aura(c) <= cap).forEach(c => g.underGroupe(c, w));
+      const others = g.visibleArena(l).filter(c => c !== t && g.aura(c) <= cap);
+      return g.underGroupeOrdered(l, [...(t?.zone === 'arena' ? [t] : []), ...others], w);
     } },
   CELESTE3: {
     onTarget: (g, w, t) => g.flipDown(t),
     extra: (g, w) => { g.p(opp(w)).controlMod -= 2; g.log(`${g.pname(opp(w))} reçoit −2 de Contrôle cette nuit.`, w); } },
-  SEALVIA2: { extra: (g, w) => g.p(opp(w)).reserve.filter(c => g.aura(c) < 2).forEach(c => g.underGroupe(c, w)) },
+  SEALVIA2: { extra: (g, w) => g.underGroupeOrdered(opp(w), g.p(opp(w)).reserve.filter(c => g.aura(c) < 2), w) },
   SEALVIA3: {
     onTarget: (g, w, t) => g.toReserve(t, w),
     extra: (g, w) => g.visibleArena(opp(w)).filter(c => g.aura(c) < 3).forEach(c => g.toReserve(c, w)) },

@@ -26,6 +26,8 @@ async function replay(name, probes) {
   let i = 0;
   const agent = {
     async ask(g, pid, req) {
+      // Les rapports précèdent le choix de l'ordre sous le Groupe : on garde l'ordre d'alors (celui des options)
+      if (req.kind === 'groupeOrder') return req.options.map(o => o.id);
       const n = i++;
       if (probes[n]) { await probes[n](g, pid, req, bots[pid]); done.add(String(n)); }
       else await bots[pid].ask(g, pid, req);

@@ -1,7 +1,7 @@
 // Un combattant n'active pas une capacité qui lui fait quitter le combat ; un contre peut être contré (R1).
 import { Game } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
-import { actionsFor, availableDamages, counterOptions, onTargeted } from '../src/effects.js';
+import { actionsFor, availableDamages, COMBO_CAPS, counterOptions, onTargeted } from '../src/effects.js';
 import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 
@@ -142,6 +142,49 @@ for (const counter of [false, true]) {
   // L'interface n'annonce la redirection que si elle a lieu
   assert.deepEqual(events, counter ? [] : [{ pid: 1, from: g.label(huam), to: g.label(jerzey) }]);
   assert.deepEqual(asked, ['0:LOCKI']);
+}
+// Huam (texte officiel) : la nouvelle cible peut être une carte de celui qui cible, du même type
+{
+  const { g, card } = setup([['LOCKI', 'TORO'], ['HUAM', 'JERZEY1']], [['non'], []]);
+  const [huam, toro, locki] = [card(1, 'HUAM'), card(0, 'TORO'), card(0, 'LOCKI')];
+  let opts;
+  const ask = g.agents[1].ask.bind(g.agents[1]);
+  g.agents[1].ask = (g2, pid, req) => (req.kind === 'huam' ? (opts = req.options.filter(o => o.card).map(o => o.card), toro.uid) : ask(g2, pid, req));
+  assert.equal(await onTargeted(g, 0, huam, [huam, card(1, 'JERZEY1')]), toro);
+  assert(opts.includes(toro) && opts.includes(locki), opts.map(c => c.id).join());
+  // Le bot redirige vers une carte de l'adversaire plutôt que vers la sienne
+  assert.equal(new Bot().huam(g, 1, { ctx: { original: huam }, options: [...[card(1, 'JERZEY1'), toro].map(c => ({ id: c.uid, card: c })), { id: 'none' }] }), toro.uid);
+}
+// Asmodheus : le perdant choisit l'ordre sous le Groupe de son combattant et des Persos renvoyés
+{
+  const { g, card } = setup([['ASMODHEUS'], ['TORO', 'JERZEY1', 'HUAM']]);
+  const [asm, toro, jerzey, huam] = [card(0, 'ASMODHEUS'), card(1, 'TORO'), card(1, 'JERZEY1'), card(1, 'HUAM')];
+  fight(g, asm, toro);
+  g.side(0).comboActive = true;
+  let req;
+  const ask = g.agents[1].ask.bind(g.agents[1]);
+  g.agents[1].ask = (g2, pid, r) => (r.kind === 'groupeOrder' ? (req = r, [huam.uid, toro.uid, jerzey.uid]) : ask(g2, pid, r));
+  g.agents[0].ask = (g2, pid, r) => (r.kind === 'damage' ? r.options.find(o => o.dmgId === 'ASMODHEUS').id : 'no');
+  await g.damageStep(0, false);
+  assert.equal(req.options.length, 3);
+  // Le premier désigné passe sous la pile en premier, le dernier se retrouve tout en bas
+  assert.deepEqual(g.p(1).groupe.slice(0, 3), [jerzey, toro, huam]);
+}
+// Prévice cible tous les Kicks adverses : Huam en détourne un, au choix de son propriétaire, vers le Kick voulu
+for (const counter of [false, true]) {
+  const { g, card } = setup([['PREVICE', 'LOCKI'], ['TORO', 'HUAM']], [[counter ? 'LOCKI' : 'non'], []], [['PUNCH', 'COUP_BOULE'], ['UPPERCUT', 'TAILLADE']]);
+  const [prev, toro] = [card(0, 'PREVICE'), card(1, 'TORO')];
+  fight(g, prev, toro);
+  const kick = (pid, id) => { const k = g.p(pid).songe.find(c => c.id === id); g.remove(k); k.zone = 'kicks'; g.side(pid).kicks.push(k); k.base = 4; return k; };
+  const [p1, p2, u, t] = [kick(0, 'PUNCH'), kick(0, 'COUP_BOULE'), kick(1, 'UPPERCUT'), kick(1, 'TAILLADE')];
+  const ask = g.agents[1].ask.bind(g.agents[1]);
+  let dest;
+  g.agents[1].ask = (g2, pid, r) => (r.kind === 'huamPick' ? t.uid : r.kind === 'huam' ? (dest = r.options.filter(o => o.card).map(o => o.card), p2.uid) : ask(g2, pid, r));
+  await COMBO_CAPS.PREVICE(g, 0);
+  // Destinations : les Kicks de Prévice, pas l'autre Kick déjà ciblé
+  assert.deepEqual(dest, [p1, p2]);
+  assert.deepEqual([u, t, p1, p2].map(k => k.base), counter ? [0, 0, 4, 4] : [0, 4, 4, 0]);
+  assert(g.usedTonight(1, 'Retour de balançoire'));
 }
 // Le bot évalue un contre de contre à la valeur de ce qu'il sauve
 {

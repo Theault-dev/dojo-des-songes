@@ -287,6 +287,17 @@ export class Game {
     this.log(`${this.label(card)} retourne sous le Groupe.`, card.owner);
     return true;
   }
+  /**
+   * Plusieurs Persos de `pid` retournent ensemble sous le Groupe : leur propriétaire choisit l'ordre
+   * (le premier désigné passe sous la pile en premier, le dernier se retrouve tout en bas).
+   */
+  async underGroupeOrdered(pid, cards, by) {
+    let list = cards.filter(c => !this.isProtected(c, by));
+    for (const c of cards) if (!list.includes(c)) this.underGroupe(c, by); // protégé : seulement le journal
+    if (list.length > 1)
+      list = await this.chooseCards(pid, 'groupeOrder', 'Choisissez, dans l\'ordre, les cartes à remettre sous le Groupe (la dernière sera tout en bas)', list, list.length, list.length);
+    for (const c of list) this.underGroupe(c, by);
+  }
   toReserve(card, by) {
     if (this.isProtected(card, by)) return false;
     this.put(card, 'reserve');

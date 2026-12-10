@@ -1057,9 +1057,18 @@ export class Bot {
     return maxBy(opts, o => val(o.card)).id;
   }
 
+  /** Prévice vise tous nos Kicks : on détourne celui qui perd le plus (sa Force de base), si l'adversaire a un Kick où l'envoyer. */
+  huamPick(g, pid, req) {
+    const ks = req.options.filter(o => o.card);
+    return ks.length && g.ownKicks(1 - pid).length ? maxBy(ks, o => o.card.base ?? 0).id : 'none';
+  }
+
   huam(g, pid, req) {
     const orig = req.ctx?.original;
     const val = c => (c.zone === 'kicks' ? g.kickForce(c) : g.def(c).type === 'P' ? g.aura(c) : SUPPORT_PRIORITY[c.id] ?? 3);
+    // Une carte de l'adversaire (celui qui cible) prend l'effet à notre place : la sienne de plus grande valeur
+    const theirs = req.options.filter(o => o.card && o.card.owner !== pid);
+    if (theirs.length) return maxBy(theirs, o => val(o.card)).id;
     const alt = minBy(req.options.filter(o => o.card), o => val(o.card));
     return alt && orig && val(alt.card) + 0.5 < val(orig) ? alt.id : 'none';
   }
