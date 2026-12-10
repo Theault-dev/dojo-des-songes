@@ -1253,7 +1253,9 @@ export function availableDamages(g, w) {
   const mk = (id, label, card, cost) => {
     const spec = DAMAGES[id];
     const onTarget = spec.onTarget && (t => spec.onTarget(g, w, t));
-    return { id, label, card, cost, onTarget,
+    // Roi Fury : « le même dégât » sur un second Perso. Ce qu'il fait au Perso touché, sinon tout son effet (Déboîtage : une seconde recherche)
+    const again = onTarget ?? (spec.extra && (t => spec.extra(g, w, t)));
+    return { id, label, card, cost, onTarget, again,
       apply: spec.apply ? target => spec.apply(g, w, target)
         : async target => { if (onTarget && target?.zone === 'arena') await onTarget(target); if (spec.extra) await spec.extra(g, w, target); } };
   };

@@ -1237,10 +1237,10 @@ export class Game {
     await dmg.apply(target);
     await this.flush();
     // Roi Fury : le même dégât frappe un autre Perso adverse
-    if (c.sides[w].roiFury && dmg.onTarget) {
+    if (c.sides[w].roiFury && dmg.again) {
       const others = this.visibleArena(l).filter(x => x !== target && this.aura(x) <= targetAura);
       const t2 = await this.chooseCard(l, 'roiFury', 'Roi Fury : choisissez le Perso qui subit le même dégât', others);
-      if (t2) { this.log(`Roi Fury : ${this.label(t2)} subit aussi le dégât.`, w); await dmg.onTarget(t2); await this.flush(); }
+      if (t2) { this.log(`Roi Fury : ${this.label(t2)} subit aussi le dégât.`, w); await dmg.again(t2); await this.flush(); }
     }
   }
 

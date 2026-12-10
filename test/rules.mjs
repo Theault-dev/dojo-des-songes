@@ -93,6 +93,28 @@ for (const [lock, offered] of [['none', true], ['fanboy', false], ['fanboyHidden
   assert.deepEqual(r, {});
 }
 
+// Roi Fury : « lui infliger le même dégât ». Un dégât qui ne touche pas le Perso (Déboîtage de mâchoire : cherchez
+// une carte) s'applique une seconde fois : l'adversaire choisit un Perso non combattant d'Aura ≤ celle du combattant
+{
+  let searches = 0;
+  const ag = { ask: async (game, pid, req) => {
+    if (req.kind === 'kickTurn') { game.side(0).roiFury = true; return req.options.find(o => o.card?.id === 'DEBOITAGE')?.id ?? 'pass'; }
+    if (req.kind === 'damage') return req.options.find(o => o.dmgId === 'DEBOITAGE')?.id ?? 'none';
+    if (req.kind === 'search') { searches++; return req.options[0].id; }
+    return req.options.at(-1).id;
+  } };
+  const t = new Game({ decks, names: ['A', 'B'], agents: [ag, ag], seed: 1, first: 0 });
+  const put = (pid, zone, id) => { const c = { uid: 900 + pid * 10 + t.p(pid)[zone].length, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} }; t.p(pid)[zone].push(c); return c; };
+  t.s.night = 6;
+  for (const pid of [0, 1]) t.p(pid).hand = [];
+  put(0, 'hand', 'DEBOITAGE');
+  const a = put(0, 'arena', 'ROI_FURY'), b = put(1, 'arena', 'HIKARI1'), riba = put(1, 'arena', 'RIBA');
+  await t.runCombat(0, a, b);
+  assert(t.s.log.some(l => /Roi Fury : Riba .* subit aussi le dégât/.test(l.text)), 'Roi Fury : Perso choisi');
+  assert.equal(searches, 2, 'Déboîtage de mâchoire appliqué deux fois avec Roi Fury');
+  assert.equal(riba.zone, 'arena');
+}
+
 // Puzzle Village, ability 2: « aucun marqueur sur vos Kicks » counts the non-zero continuous markers too (R68)
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
