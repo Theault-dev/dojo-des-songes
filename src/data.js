@@ -98,7 +98,7 @@ add(
   P(41, 'FELIX', 'Félix', 'Fourberie', 1, ['FÉLIN'], 'VOYAGEUR', 'Une fois par nuit',
     'Pendant votre Crépuscule, l’adversaire choisit : Accepter, vous récupérez la dernière carte de votre Fosse ; Refuser, vous cherchez une carte « Félin » dans votre Songe.'),
   P(42, 'YOUNG_INF', 'Young Infinity', "L'aîné Midas", 1, ['FÉLIN', 'OR'], 'CRÉATURE', 'Une fois par nuit',
-    'En entrant dans l’Arène, gagnez une pièce d’or. Quand vous activez une carte « Félin », vous pouvez obtenir Accepter et Refuser ; Young Infinity retourne alors dans la Réserve à la fin de la phase.'),
+    'En entrant dans l’Arène, gagnez une pièce d’or. Quand vous activez une carte « Félin », vous pouvez obtenir Accepter et Refuser. Si vous le faites, à la fin de la phase, renvoyez dans la Réserve cette carte.'),
   P(43, 'ELVIS', 'Elvis', 'Le garde perché', 2, ['FÉLIN', 'GARDE'], 'CRÉATURE', 'Une fois par nuit',
     'Quand l’adversaire inflige un dégât à votre combattant « Félin », contrez-le. À la fin de la Baston, exilez Elvis ou dépensez 3 pièces d’or pour le retourner face cachée.'),
   P(44, 'MILAN', 'Milan', 'Le garde royal', 3, ['FÉLIN', 'TRANCHANT', 'GARDE'], 'CRÉATURE', 'Une fois par nuit',

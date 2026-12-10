@@ -480,7 +480,7 @@ export class Game {
     const yi = this.visibleArena(actor).find(c => c.id === 'YOUNG_INF' && this.persoCanAct(c) && !this.selfLocked(c));
     if (yi && !this.usedTonight(actor, "L'aîné Midas")) {
       const ans = await this.chooseOption(actor, 'youngInf', `Young Infinity : obtenir Accepter ET Refuser pour « ${label} » ?`,
-        [{ id: 'yes', label: 'Oui, les deux (Young Infinity retourne en Réserve)' }, { id: 'no', label: 'Non' }], { values });
+        [{ id: 'yes', label: 'Oui, les deux (Young Infinity est renvoyé dans la Réserve en fin de phase)' }, { id: 'no', label: 'Non' }], { values });
       if (ans === 'yes') {
         this.markUsed(actor, "L'aîné Midas");
         yi.tmp.returnEndPhase = true;

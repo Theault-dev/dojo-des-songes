@@ -1266,7 +1266,7 @@ class UI {
       if (tmp.larbin) add('bad', 'Larbin · Magoss', 'Larbin', "Griffes empoisonnées (Magoss) : à l'Aurore, l'adversaire choisit — Accepter, les Larbins reçoivent −1 d'Aura ; Refuser, un Larbin retourne dans la Réserve.");
       if (tmp.auraZero) add('bad', 'Aura 0 · Attila', 'Aura 0', "Aura terrifiante (Attila) : Aura de 0, cette nuit.");
       if (tmp.flipEndBaston && !c.faceDown) add('info', 'Retourné en fin de Baston', 'Se retourne', "Sa capacité a été activée : il se retourne face cachée à la fin de la Baston.");
-      if (tmp.returnEndPhase) add('info', 'Retour en Réserve', 'Réserve', "L'aîné Midas (Young Infinity) : il retourne dans la Réserve à la fin de la phase.");
+      if (tmp.returnEndPhase) add('info', 'Retour en Réserve', 'Réserve', "L'aîné Midas (Young Infinity) : il est renvoyé dans la Réserve à la fin de la phase.");
       if (tmp.elvisDue) add('info', 'Elvis : 3 or ou exil', 'Elvis', "Le garde perché : à la fin de la Baston, exilez Elvis ou dépensez 3 pièces d'or pour le retourner face cachée.");
       if (combat && g.isFighter(c)) add('n', 'Combattant');
     } else if (d.type === 'K' && c.zone === 'kicks' && combat) {
