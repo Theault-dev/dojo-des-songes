@@ -27,7 +27,7 @@ async function pair(base, ca, cb) {
   a.send({ type: 'create', deckText: DECK_A });
   const created = await a.type('created');
   b.send({ type: 'join', invite: created.invite, deckText: DECK_B });
-  await a.type('start'); await b.type('start');
+  a.startMsg = await a.type('start'); b.startMsg = await b.type('start');
   return [a, b];
 }
 
@@ -110,6 +110,8 @@ async function play(players, n) {
   let players = await pair(B, A, Bo);
   const before = await play(players, 12);
   assert.ok(before.ask, 'partie finie trop tôt');
+  const watch0 = players[0].startMsg.watch, side0 = players[0].startMsg.you;
+  assert.ok(watch0);
   const remaining = srv.lobby.clockNow([...srv.lobby.rooms.values()][0]);
   const answersBefore = [...[...srv.lobby.rooms.values()][0].rg.game.s.answers];
   await srv.shutdown();
@@ -126,7 +128,14 @@ async function play(players, n) {
   const B2 = srv2.publicUrl;
   players = [await Client.open(B2, A), await Client.open(B2, Bo)];
   const back = players[before.pid];
-  assert.equal((await back.type('start')).resumed, true);
+  const resumed = await back.type('start');
+  assert.equal(resumed.resumed, true);
+  const back0 = players[0] === back ? resumed : (await players[0].type('start'));
+  assert.equal(back0.watch, watch0, 'jeton spectateur perdu au redémarrage');
+  const zoe = await Client.open(B2, await login(B2, 'Zoé'));
+  zoe.send({ type: 'watch', token: watch0 });
+  assert.equal((await zoe.type('spectate')).side, side0);
+  zoe.close();
   const again = await back.type('ask');
   assert.equal(again.title, before.ask.title);
   assert.deepEqual(again.options.map(o => o.label), before.ask.options.map(o => o.label));
@@ -148,7 +157,21 @@ async function play(players, n) {
   assert.deepEqual(JSON.parse(row.scores), end.over.result.scores);
   players.forEach(p => p.close());
   await srv2.close();
-  done.push('arrêt propre : partie écrite (droits 600), reprise au redémarrage, même question, pendules intactes, partie enregistrée et rejouable');
+  done.push('arrêt propre : partie écrite (droits 600), reprise au redémarrage, même question, pendules intactes, partie enregistrée et rejouable, liens spectateurs conservés');
+
+  // ── Instantané ancien (sans `watch`) : nouveaux jetons ─
+  {
+    const old = JSON.parse(snapText);
+    for (const g of old.games) delete g.watch;
+    writeFileSync(snapPath, JSON.stringify(old), { mode: 0o600 });
+    const srvO = await startServer(serverOpts());
+    const ao = await Client.open(srvO.publicUrl, A);
+    const so = await ao.type('start');
+    assert.equal(typeof so.watch, 'string');
+    assert.notEqual(so.watch, watch0);
+    ao.close();
+    await srvO.close();
+  }
 
   // ── Moteur modifié entre-temps : parties annulées, joueurs prévenus ─
   const snap = JSON.parse(snapText);

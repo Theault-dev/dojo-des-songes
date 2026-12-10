@@ -449,7 +449,7 @@ export class Lobby {
       games.push({
         id: r.id, mode: r.mode, serverSeed: r.serverSeed, commit: r.commit, seed: r.seed, startedAt: r.startedAt,
         seats: r.seats.map(s => ({ userId: s.userId, name: s.name, deck: s.deck, seed: s.seed })),
-        answers: [...r.rg.game.s.answers], remaining: this.clockNow(r),
+        answers: [...r.rg.game.s.answers], remaining: this.clockNow(r), watch: r.watch.map(w => w.token),
       });
     }
     return { version: this.o.version, savedAt: this.now(), games };
@@ -467,7 +467,9 @@ export class Lobby {
         serverSeed: x.serverSeed, commit: x.commit, seed: x.seed, rg: null, over: null, finishedAt: null,
         seats: x.seats.map(s => ({ ...s, conn: null, leftAt: this.now() })),
         clock: { remaining: [...x.remaining], running: null, since: null },
+        watch: null, spectators: new Map(), specIds: new Map(),
       };
+      this.createWatch(room, x.watch); // jetons conservés ; instantané ancien : nouveaux jetons
       this.rooms.set(room.id, room);
       room.seats.forEach((s, pid) => this.byUser.set(s.userId, { room, pid }));
       if (snap.version !== this.o.version) { this.finish(room, { aborted: 'mise à jour du serveur' }); out.aborted++; continue; }
