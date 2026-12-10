@@ -48,7 +48,10 @@ Le moteur ne pose une question de contre (`offerCounter`) que si le joueur a un 
 - Une fois l'invitation acceptée, le **siège est lié au compte Discord**, plus au lien. Se connecter avec le même compte sur un autre appareil renvoie dans la partie, avec l'état et la question en attente. La connexion la plus récente gagne et l'ancienne reçoit « Partie ouverte sur un autre appareil ».
 - Déconnexion : la pendule continue, délai de grâce de 3 à 5 minutes, puis forfait.
 - Nettoyage toutes les minutes : invitations expirées, salons vides, parties inactives (forfait ou annulation). Les parties non classées terminées sont supprimées après quelques jours.
-- Lien spectateur (plus tard) : lecture seule, différé, informations cachées masquées jusqu'à la fin.
+- Lien spectateur (`?watch=…`) : un par siège, proposé à chaque joueur pendant la partie. Vue neutre (ni main, ni carte cachée d'aucun camp, lignes de journal secrètes masquées), sans différé : réservé aux parties amicales.
+- Spectateurs : connexion Discord obligatoire, 5 au plus par partie. Un compte ne compte qu'une fois (un onglet plus récent remplace l'ancien ; un compte qui prend un siège ailleurs cesse de regarder). Un spectateur ne peut ni répondre, ni abandonner, ni créer, ni rejoindre.
+- La liste des spectateurs (avec un identifiant opaque par partie) est envoyée à tous à chaque arrivée et à chaque départ ; une connexion perdue est retirée aussitôt. Les liens survivent à un redémarrage du serveur (jetons dans le snapshot).
+- Différé et masquage jusqu'à la fin : à faire avant tout mode classé ou tournoi.
 
 ## Protection du Pi
 - 1 partie en cours par compte, nombre limité de salons ou invitations créés par heure.
