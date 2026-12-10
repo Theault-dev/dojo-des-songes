@@ -476,7 +476,8 @@ export class Game {
   async preAcceptRefuse(actor, label, { values = { accept: 0, refuse: 0 } } = {}) {
     const p = this.p(actor);
     if (p.oppMustRefuse) return {};
-    const yi = this.visibleArena(actor).find(c => c.id === 'YOUNG_INF' && this.persoCanAct(c));
+    // « Renvoyez dans la Réserve cette carte » : un renvoi, interdit sous Fan Boy ou un Tempo Temperus adverse
+    const yi = this.visibleArena(actor).find(c => c.id === 'YOUNG_INF' && this.persoCanAct(c) && !this.selfLocked(c));
     if (yi && !this.usedTonight(actor, "L'aîné Midas")) {
       const ans = await this.chooseOption(actor, 'youngInf', `Young Infinity : obtenir Accepter ET Refuser pour « ${label} » ?`,
         [{ id: 'yes', label: 'Oui, les deux (Young Infinity retourne en Réserve)' }, { id: 'no', label: 'Non' }], { values });

@@ -77,6 +77,22 @@ for (const [first, moved] of [['COUP_BOULE', 'flipped'], ['PUNCH', 'under the Gr
   assert.equal(a.zone, 'reserve');
 }
 
+// Young Infinity, L'aîné Midas : « renvoyez dans la Réserve cette carte » est un renvoi. Ni sous Fan Boy (tant qu'il est
+// visible) ni sous un Tempo Temperus adverse ; un Tempo de son propriétaire ne le bride pas
+for (const [lock, offered] of [['none', true], ['fanboy', false], ['fanboyHidden', true], ['tempoOpp', false], ['tempoOwn', true]]) {
+  let asked = false;
+  const ag = { ask: async (game, pid, req) => { if (req.kind === 'youngInf') asked = true; return req.options.at(-1).id; } };
+  const t = new Game({ decks, names: ['A', 'B'], agents: [ag, ag], seed: 1, first: 0 });
+  const put = (pid, id, extra = {}) => { const c = { uid: 900 + pid * 10 + t.p(pid).arena.length, id, owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {}, ...extra }; t.p(pid).arena.push(c); return c; };
+  const yi = put(0, 'YOUNG_INF');
+  if (lock.startsWith('fanboy')) { put(1, 'FANBOY', { faceDown: lock === 'fanboyHidden' }); yi.tmp.fanboyBy = 1; }
+  if (lock === 'tempoOpp') yi.tmp.protected = 1;
+  if (lock === 'tempoOwn') yi.tmp.protected = 0;
+  const r = await t.preAcceptRefuse(0, 'Négociation féroce');
+  assert.equal(asked, offered, `Young Infinity proposé (${lock})`);
+  assert.deepEqual(r, {});
+}
+
 // Puzzle Village, ability 2: « aucun marqueur sur vos Kicks » counts the non-zero continuous markers too (R68)
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
