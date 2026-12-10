@@ -115,14 +115,27 @@ function sync() {
     const r = mull ? ui.mulliganRank(ui.pending.req, +el.dataset.uid) : null;
     if (r) el.dataset.order = r.n; else delete el.dataset.order;
   });
-  // Plateau trop haut pour l'écran : à chaque nouvelle question, il descend jusqu'aux boutons de la barre de décision
-  // (scrollTop n'écrit pas dans le DOM : pas de boucle de l'observateur)
-  if (req && req !== shownReq) {
-    shownReq = req;
-    const board = document.getElementById('board');
-    if (board && matchMedia('(max-width: 700px)').matches && board.scrollHeight > board.clientHeight) board.scrollTop = board.scrollHeight;
-  }
+  // Plateau trop haut pour l'écran : la Main et la barre de décision restent collées en bas (mobile.css), le reste défile.
+  // Un nouveau plateau s'ouvre en bas (votre camp) ; ensuite il ne reste en bas que si vous y étiez : si vous
+  // êtes remonté voir l'adversaire, une nouvelle question ne vous y ramène plus de force.
+  // (scrollTop et les variables CSS de <html> n'écrivent pas dans #app : pas de boucle de l'observateur)
+  const board = document.getElementById('board'), prompt = document.getElementById('prompt');
+  promptHeight(prompt);
+  if (board !== shownBoard) { shownBoard = board; atBottom = true; }
+  if (board && atBottom && matchMedia(PHONE).matches && board.scrollHeight > board.clientHeight) board.scrollTop = board.scrollHeight;
 }
-let shownReq = null;
+const PHONE = '(max-width: 700px), (orientation: landscape) and (max-height: 500px)'; // même condition que mobile.css
+let shownBoard = null, atBottom = true;
+// Hauteur de la barre de décision : la Main collée en bas se place juste au-dessus. Mesurée à chaque rendu
+// et quand l'écran change de taille (rotation, barre d'adresse)
+function promptHeight(prompt = document.getElementById('prompt')) {
+  const h = `${prompt?.offsetHeight ?? 0}px`;
+  if (document.documentElement.style.getPropertyValue('--prompt-h') !== h) document.documentElement.style.setProperty('--prompt-h', h);
+}
+addEventListener('resize', () => promptHeight());
+// Le joueur fait défiler le plateau : on retient s'il est resté en bas
+document.addEventListener('scroll', e => {
+  if (e.target?.id === 'board') atBottom = e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight < 8;
+}, { capture: true, passive: true });
 const app = document.getElementById('app');
 if (app) new MutationObserver(() => queueMicrotask(sync)).observe(app, { childList: true, subtree: true });

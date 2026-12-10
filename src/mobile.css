@@ -1,10 +1,10 @@
-/* ══ Mobile (portrait, ≤ 700 px) ═══════════════════════════════════════════
+/* ══ Mobile (portrait ≤ 700 px, ou paysage ≤ 500 px de haut) ═══════════════════════════════════════════
    Le plateau tient sur un écran, sans défilement : cartes miniatures (taille liée à la hauteur de l'écran),
    en-tête sur deux lignes, camp adverse en miroir (son Arène touche le combat), Main en bas, barre de
    décision compacte. Journal = volet qui se déplie (bouton ☰). Appui long sur une carte = carte en grand. */
 [data-uid], [data-insp], [data-def] { -webkit-touch-callout: none; }
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (orientation: landscape) and (max-height: 500px) {
   :root { --ch: 52px; --card-h: var(--ch); --card-w: calc(var(--ch) * .72); }
   @supports (height: 1dvh) { :root { --ch: clamp(36px, 6.8dvh, 64px); } }
   html { -webkit-text-size-adjust: 100%; }
@@ -24,10 +24,14 @@
   /* Si le plateau dépasse quand même (combat chargé, longue barre de décision), il défile plutôt que de couper le bas ;
      mobile.js le fait descendre jusqu'à la barre de décision à chaque nouvelle question */
   .board { flex: 1 1 auto; min-height: 0; gap: 4px; overflow: hidden auto; overscroll-behavior: contain; }
+  /* La Main et la barre de décision restent collées en bas pendant que le reste du plateau défile
+     (--prompt-h : hauteur de la barre, tenue à jour par mobile.js) */
+  .hand { position: sticky; bottom: var(--prompt-h, 0px); z-index: 5; }
 
   /* ── En-tête : [Decks · nuits · outils] / [Vous · phase · Bot] ── */
   .topbar { position: static; flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 3px 6px; padding-block: 6px 4px;
     grid-template-areas: "brand nights tools" "me phase bot"; }
+  .tools select, .brand span { display: none; }   /* vitesse et titre : déjà masqués sous 560 px, aussi en paysage */
   .brand { grid-area: brand; } .brand .btn { min-height: 28px; padding: 2px 10px; }
   .nights { grid-area: nights; justify-self: center; gap: 2px; }
   .tools { grid-area: tools; gap: 4px; }
@@ -129,14 +133,14 @@
     background: var(--dawn); color: var(--dawn-ink); font: 700 9px/14px var(--f-mono); text-align: center; }
 
   /* ── Barre de décision : titre, aides, boutons ── */
-  .prompt { order: 5; flex: none; position: static; max-height: 38dvh; padding: 6px 8px; border-radius: 10px; box-shadow: none; }
+  .prompt { order: 5; flex: none; position: sticky; bottom: 0; z-index: 6; max-height: 46dvh; padding: 6px 8px; border-radius: 10px; box-shadow: none; }
   .prompt-body { gap: 4px; }
   .prompt-head { align-items: flex-start; }
   .prompt-head .btn { min-height: 26px; padding: 2px 10px; font-size: 11px; }
   .prompt-title { font-size: 12.5px; line-height: 1.25; }
   .hint { font-size: 10.5px; line-height: 1.3; }
   .buttons { gap: 5px; }
-  .buttons .btn { flex: 1 1 auto; min-height: 32px; padding: 4px 12px; font-size: 12px; }
+  .buttons .btn { flex: 1 1 auto; min-height: 30px; padding: 3px 10px; font-size: 12px; line-height: 1.2; }
   .prompt .row.opts.dup { display: none; }   /* cartes déjà visibles et touchables sur le plateau */
   /* Choix de cartes (Songe, Fosse…) : côte à côte, à la taille des cartes de la Main */
   .prompt .row.opts { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
@@ -169,6 +173,31 @@
   .match-go .btn.big { width: 100%; }
 }
 
+/* Téléphones étroits (≤ 380 px) : en-tête resserré pour que Decks, les 6 lunes et les outils tiennent sur une ligne */
+@media (max-width: 380px) {
+  .topbar { column-gap: 4px; }
+  .brand .btn { padding: 2px 7px; font-size: 12px; }
+  .nights { gap: 1px; }
+  .moon { width: 16px; height: 16px; font-size: 8px; }
+  .tools { gap: 2px; }
+  .icon-btn, .btn.forfeit { width: 25px; height: 25px; }
+}
+@media (max-width: 340px) {
+  .brand .btn { padding: 2px 5px; font-size: 11px; }
+  .moon { width: 14px; height: 14px; font-size: 7px; }
+  .icon-btn, .btn.forfeit { width: 23px; height: 23px; font-size: 10px; }
+}
+
+/* Téléphone en paysage : peu de hauteur, beaucoup de largeur. En-tête sur une seule ligne, intitulé de la Main
+   au-dessus des cartes (à la verticale, il imposait sa hauteur au bandeau), barre de décision un peu plus haute */
+@media (orientation: landscape) and (max-height: 500px) {
+  .topbar { grid-template-columns: auto auto auto minmax(0, 1fr) auto auto; grid-template-areas: "brand nights me phase bot tools"; padding-block: 4px 3px; }
+  .hand { flex-direction: column; align-items: stretch; }
+  .hand h3 { writing-mode: horizontal-tb; transform: none; margin: 0; }
+  .prompt { max-height: 50dvh; }
+  .buttons .btn { flex: 1 1 calc(50% - 5px); }   /* deux boutons par ligne : la largeur ne manque pas */
+}
+
 /* ── Aperçu d'une carte en grand (appui long) ─────────────────────────── */
 .zoom { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; touch-action: none; overscroll-behavior: contain;
   padding: max(12px, env(safe-area-inset-top, 0px)) 12px max(12px, env(safe-area-inset-bottom, 0px));
@@ -190,7 +219,7 @@
 .zoom-hint { margin: 0; text-align: center; font-size: 12px; color: var(--muted); letter-spacing: .06em; }
 
 /* Mobile : choix de cartes de la barre de décision, côte à côte (corrige la colonne héritée de .opts de l'accueil) */
-@media (max-width: 700px) {
+@media (max-width: 700px), (orientation: landscape) and (max-height: 500px) {
   .prompt .row.opts { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
   .prompt .row.opts .card { --card-h: calc(var(--ch) * 1.15); --card-w: calc(var(--ch) * .8); }
   .prompt .row.opts .card .card-foot { display: grid; padding: 4px 2px 1px; } .prompt .row.opts .card-hint { font-size: 7px; }
