@@ -166,13 +166,15 @@
   .modal { padding: 10px; }
   .modal-card { padding: 16px; max-height: 86vh; }
   .modal .close { width: 40px; height: 40px; top: 4px; right: 4px; }
-  .setup { padding-block: 20px 16px; gap: 20px; }
+  /* Colonne de l'accueil bornée à l'écran : sans ça, le plus long choix d'un menu (Format en ligne : « Casu, deck ouvert
+     (chacun voit… ») élargissait toute la page à ~530 px, coupée à droite sur téléphone une fois connecté */
+  .setup { padding-block: 20px 16px; gap: 20px; grid-template-columns: minmax(0, 1fr); }
   .setup h1 { font-size: clamp(34px, 11vw, 48px); }
   .lede { font-size: 15px; }
-  .mydecks, .match, .artbox { padding: 12px; }
+  .mydecks, .match, .artbox { padding: 12px; grid-template-columns: minmax(0, 1fr); }
   .match .opts { flex-direction: column; align-items: stretch; gap: 10px; }
-  .opts label { justify-content: space-between; gap: 12px; }
-  .opts select { max-width: 60%; }
+  .opts label { justify-content: space-between; gap: 12px; min-width: 0; max-width: 100%; }
+  .opts select { max-width: 60%; min-width: 0; text-overflow: ellipsis; }
   .match-go .btn.big { width: 100%; }
 }
 
