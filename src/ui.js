@@ -13,6 +13,7 @@ import { starfield, Particles, Sound } from './fx.js';
 import { RemoteView, NetClient } from './netplay.js';
 
 const HUMAN = 0, BOT = 1;
+const SYNC_EVERY = 20000; // partie en ligne sans question : redemande de l'état au serveur (ms)
 const $ = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const signed = v => (v < 0 ? `−${-v}` : `+${v}`);
@@ -175,7 +176,8 @@ class UI {
       if (r.user) this.netConnect();
       if (this.screen === 'setup') this.renderSetup();
     });
-    setInterval(() => this.tickClock(), 500);
+    setInterval(() => { this.tickClock(); this.maybeSync(); }, 500);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.maybeSync(true); });
     // Pages légales : liens affichés seulement si le site les sert (pas dans l'artifact claude.ai)
     this.legal = false;
     if (/^https?:$/.test(location.protocol)) {
@@ -1651,8 +1653,20 @@ class UI {
     if (m.resumed) this.toast('Partie reprise');
   }
 
+  /**
+   * Partie en ligne sans question affichée : toutes les 20 s (ou tout de suite quand l'onglet revient au
+   * premier plan), on redemande l'état au serveur. Une question ou une pendule perdue en route ne bloque plus.
+   */
+  maybeSync(now = false) {
+    if (!this.online || this.spectating || this.game.s.over || this.pending) { this.lastSync = Date.now(); return; }
+    if (!now && Date.now() - (this.lastSync ?? 0) < SYNC_EVERY) return;
+    if (this.net?.sendIfOpen({ type: 'sync' })) this.lastSync = Date.now();
+  }
+
   onlineAsk(m) {
     const g = this.game;
+    // Question déjà affichée (renvoyée par une resynchronisation) : on garde la sélection en cours
+    if (this.pending && this.lastAsk?.seq === m.seq) return;
     this.lastAsk = { seq: m.seq, raw: m };
     const req = g.request(m);
     this.pending = { req, selected: new Set(), resolve: ans => this.net.send({ type: 'answer', seq: m.seq, answer: ans }) };

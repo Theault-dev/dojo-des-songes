@@ -8,6 +8,7 @@
 //   { type: 'cancel' }                                  → ferme son salon en attente
 //   { type: 'concede' }                                 → abandonne la partie en cours
 //   { type: 'answer', seq, answer }                     → réponse à 'ask'
+//   { type: 'sync' }                                    → renvoie état, question en attente et pendule
 //   { type: 'watch', token }                            → regarde une partie en cours ('spectate')
 //   { type: 'unwatch' }                                 → cesse de regarder ('unwatched')
 // Le serveur envoie : hello, created, waiting, cancelled, start, state,
@@ -127,6 +128,7 @@ export class Lobby {
       case 'cancel': return this.cancel(st);
       case 'concede': return this.concede(st);
       case 'answer': return this.answer(st, msg);
+      case 'sync': return this.sync(st);
       case 'watch': return this.watch(st, msg);
       case 'unwatch': return this.unwatch(st);
       default: return this.error(st, 'bad-message');
@@ -400,6 +402,18 @@ export class Lobby {
     if (this.outOfTime(s.room)) return;
     const r = s.room.rg.answer(s.pid, { seq: msg.seq, answer: msg.answer });
     if (!r.ok) this.error(st, r.error, { seq: msg.seq });
+  }
+
+  /**
+   * Resynchronisation demandée par le client (sans question affichée depuis un moment, onglet revenu
+   * au premier plan) : comme une reprise, sans nouveau « start ». Un message perdu ne bloque plus la partie.
+   */
+  sync(st) {
+    const s = st.seat;
+    if (!s || s.room.status !== 'playing' || !s.room.rg || s.room.rg.replaying) return;
+    if (s.room.seats[s.pid].conn !== st.conn) return;
+    s.room.rg.reconnect(s.pid);
+    this.sendClock(s.room, s.pid);
   }
 
   // ── Nettoyage (appelé régulièrement) ────────────────────

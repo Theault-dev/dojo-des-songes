@@ -121,6 +121,34 @@ const play = w => {
   n++;
   return true;
 };
+// Question perdue en route (rapport : mulligan jamais affiché, chacun voyait « Au tour de l'autre ») :
+// la resynchronisation la renvoie, ici déclenchée par le retour de l'onglet au premier plan
+{
+  let lost = null;
+  for (const w of [A, B]) {
+    const ui = w.__dojo, orig = ui.onlineAsk.bind(ui);
+    ui.onlineAsk = m => { if (!lost) { lost = { w, seq: m.seq }; return; } orig(m); };
+  }
+  await until(() => lost || (play(A) || play(B), false), 10000, 'question perdue');
+  for (const w of [A, B]) delete w.__dojo.onlineAsk;
+  const ui = lost.w.__dojo;
+  await sleep(200);
+  ui.render();
+  assert.ok(!ui.pending, 'question perdue affichée');
+  assert.match(lost.w.document.querySelector('#prompt').textContent, /Au tour de/, 'attente affichée');
+  lost.w.document.dispatchEvent(new lost.w.Event('visibilitychange'));
+  await until(() => ui.pending?.req && ui.lastAsk?.seq === lost.seq, 3000, 'question renvoyée par la resynchronisation');
+  // Une seconde resynchronisation ne remet pas à zéro la sélection en cours
+  const o = ui.pending.req.options.find(x => x.card && x.pick);
+  if (o && ui.isMulti(ui.pending.req)) {
+    ui.chooseOption(o.id);
+    ui.net.send({ type: 'sync' }); // le client n'en envoie pas avec une question affichée : on force le renvoi
+    await sleep(200);
+    assert.ok(ui.pending.selected.has(o.id), 'sélection perdue après resynchronisation');
+    ui.pending.selected.clear();
+  }
+  console.log('Resynchronisation : question perdue renvoyée.');
+}
 let checked = false;
 const t0 = Date.now();
 while (!(A.__dojo.game?.s.over && B.__dojo.game?.s.over)) {

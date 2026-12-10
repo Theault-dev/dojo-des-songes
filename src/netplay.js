@@ -184,7 +184,12 @@ export class NetClient {
       for (const m of this.queue.splice(0)) ws.send(JSON.stringify(m));
       this.onStatus?.('open');
     };
-    ws.onmessage = e => { try { this.onMessage(JSON.parse(e.data)); } catch { /* message illisible */ } };
+    ws.onmessage = e => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { console.error('Dojo : message du serveur illisible'); return; }
+      // Une erreur ici laisserait la partie figée sans trace : on la signale dans la console
+      try { this.onMessage(m); } catch (err) { console.error(`Dojo : erreur en traitant le message « ${m?.type} »`, err); }
+    };
     ws.onclose = e => {
       if (this.ws !== ws) return;
       this.onStatus?.('closed', e.code);
@@ -202,5 +207,7 @@ export class NetClient {
     if (!this.stopped) this.connect();
     return false;
   }
+  /** Envoie seulement si la connexion est ouverte (rien en file d'attente). */
+  sendIfOpen(msg) { if (this.ws?.readyState !== 1) return false; this.ws.send(JSON.stringify(msg)); return true; }
   close() { this.stopped = true; this.ws?.close(); this.ws = null; }
 }
