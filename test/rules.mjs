@@ -115,6 +115,35 @@ for (const [lock, offered] of [['none', true], ['fanboy', false], ['fanboyHidden
   assert.equal(riba.zone, 'arena');
 }
 
+// Roi Fury avec un dégât qui fait les deux : tout le dégât est rejoué. Méga mandale : deux cartes de la Réserve
+// sous le Groupe ; Mandale titanesque : −4 de Contrôle
+for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
+  const ag = { ask: async (game, pid, req) => {
+    if (req.kind === 'kickTurn') { game.side(0).roiFury = true; return req.options.find(o => o.card?.id === id)?.id ?? 'pass'; }
+    if (req.kind === 'damage') return req.options.find(o => o.dmgId === id)?.id ?? 'none';
+    if (['reserveToBottom', 'roiFury'].includes(req.kind)) return req.options[0].id;
+    return req.options.at(-1).id;
+  } };
+  const t = new Game({ decks, names: ['A', 'B'], agents: [ag, ag], seed: 1, first: 0 });
+  let uid = 900;
+  const put = (pid, zone, id) => { const c = { uid: uid++, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} }; t.p(pid)[zone].push(c); return c; };
+  t.s.night = 6;
+  for (const pid of [0, 1]) { t.p(pid).hand = []; t.p(pid).reserve = []; }
+  put(0, 'hand', id);
+  const a = put(0, 'arena', 'ROI_FURY'), b = put(1, 'arena', 'HIKARI1'), riba = put(1, 'arena', 'RIBA');
+  const res = [put(1, 'reserve', 'LOCKI'), put(1, 'reserve', 'HUAM'), put(1, 'reserve', 'FLAM2')];
+  const ctrl = t.p(1).controlMod ?? 0;
+  await t.runCombat(0, a, b);
+  assert(t.s.log.some(l => /Roi Fury : Riba .* subit aussi le dégât/.test(l.text)), `${id} : Roi Fury`);
+  if (id === 'MEGA_MANDALE') {
+    assert(riba.faceDown, 'Méga mandale : second Perso retourné');
+    assert.equal(res.filter(c => c.zone === 'groupe').length, 2, 'Méga mandale : deux cartes de la Réserve sous le Groupe');
+  } else {
+    assert.equal(riba.zone, 'reserve', 'Mandale titanesque : second Perso dans la Réserve');
+    assert.equal(t.p(1).controlMod - ctrl, -4, 'Mandale titanesque : −4 de Contrôle');
+  }
+}
+
 // Puzzle Village, ability 2: « aucun marqueur sur vos Kicks » counts the non-zero continuous markers too (R68)
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });

@@ -1253,11 +1253,11 @@ export function availableDamages(g, w) {
   const mk = (id, label, card, cost) => {
     const spec = DAMAGES[id];
     const onTarget = spec.onTarget && (t => spec.onTarget(g, w, t));
-    // Roi Fury : « le même dégât » sur un second Perso. Ce qu'il fait au Perso touché, sinon tout son effet (Déboîtage : une seconde recherche)
-    const again = onTarget ?? (spec.extra && (t => spec.extra(g, w, t)));
-    return { id, label, card, cost, onTarget, again,
-      apply: spec.apply ? target => spec.apply(g, w, target)
-        : async target => { if (onTarget && target?.zone === 'arena') await onTarget(target); if (spec.extra) await spec.extra(g, w, target); } };
+    const whole = async target => { if (onTarget && target?.zone === 'arena') await onTarget(target); if (spec.extra) await spec.extra(g, w, target); };
+    // Roi Fury : « le même dégât » sur un second Perso, en entier (Déboîtage : seconde recherche ; Méga mandale : seconde
+    // carte de la Réserve sous le Groupe ; Mandale titanesque : −2 de Contrôle de plus)
+    const again = spec.apply ? onTarget : (onTarget || spec.extra) && whole;
+    return { id, label, card, cost, onTarget, again, apply: spec.apply ? target => spec.apply(g, w, target) : whole };
   };
   for (const k of g.ownKicks(w))
     if (g.def(k).abType === 'DÉGÂT' && g.kickCondMet(k, g.s.combat.tieKw?.[w]) && !k.countered && !k.silenced && DAMAGES[k.id]) out.push(mk(k.id, g.def(k).name, k));
