@@ -38,7 +38,7 @@ Permettre à **un ami** de regarder en direct une partie PvP **amicale** (casu o
 - Les deux joueurs disposent, **pendant la partie**, d'un bouton « 👁 Inviter un spectateur » qui copie `…?watch=<jeton de son siège>`. Le jeton est envoyé au joueur dans `start` (y compris à la reprise).
 - Le lien sert plusieurs fois, jusqu'à la fin de la partie. Après la fin : erreur « partie terminée ». Lien inconnu : même erreur générique que les invitations (rien à deviner).
 - Pas de lien pendant l'attente d'adversaire (la partie n'existe pas encore).
-- **Redémarrage du serveur** *(mon choix)* : les hachés `watch[0]` et `watch[1]` sont enregistrés dans `Lobby.snapshot()` et relus par `restore()`. Les liens déjà partagés restent valables, et les clients spectateurs se reconnectent tout seuls. Un instantané ancien, sans ces hachés, reçoit de nouveaux jetons. Il faut adapter `test/lifecycle.mjs`.
+- **Redémarrage du serveur** *(mon choix)* : les jetons `watch[0]` et `watch[1]` sont enregistrés en clair dans `Lobby.snapshot()` et relus par `restore()`. Les joueurs doivent pouvoir repartager leur lien après la reprise, et ce fichier (droits 600) contient déjà la graine serveur, qui est secrète. Les liens déjà partagés restent valables, et les clients spectateurs se reconnectent tout seuls. Un instantané ancien, sans ces jetons, en reçoit de nouveaux. Il faut adapter `test/lifecycle.mjs`.
 
 ### Regarder : par connexion, une seule fois par compte *(mon choix)*
 - L'état « spectateur » est porté par la connexion. Le serveur tient aussi `this.watching : compte → { room, conn }` pour qu'un compte ne compte qu'une fois.
