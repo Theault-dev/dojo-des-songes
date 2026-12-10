@@ -78,6 +78,18 @@ const cHand = [...C.document.querySelectorAll('.hand [data-uid]')];
 assert.ok(cHand.every(el => el.classList.contains('back')), 'main visible chez le spectateur');
 assert.equal(cHand.length, C.__dojo.game.p(0).hand.length, 'dos de la main du bas');
 for (const w of [A, B]) await until(() => w.document.querySelector('.pvp-spec')?.textContent.includes('1'), 5000, 'compteur de spectateurs');
+// Zone de question du spectateur : le joueur dont la pendule tourne
+await until(() => C.__dojo.pvp.clock?.running != null, 5000, 'pendule chez le spectateur');
+const turnName = C.__dojo.game.pname(C.__dojo.game.P(C.__dojo.pvp.clock.running));
+await until(() => C.document.querySelector('#prompt')?.textContent.includes(`Au tour de ${turnName}…`), 5000, 'tour affiché au spectateur');
+// Pendule passée à l'autre joueur sans nouvel état (le serveur l'envoie dès la question) : la ligne suit
+{
+  const ck = C.__dojo.pvp.clock, other = 1 - ck.running;
+  C.__dojo.onNet({ type: 'clock', remaining: ck.remaining, running: other });
+  const name = C.__dojo.game.pname(C.__dojo.game.P(other));
+  await until(() => C.document.querySelector('#prompt')?.textContent.includes(`Au tour de ${name}…`), 3000, 'tour suivant affiché au spectateur');
+  C.__dojo.onNet({ ...ck, type: 'clock' });
+}
 assert.match(A.document.querySelector('.pvp-spec').title, /Carl/, 'pseudo du spectateur');
 C.document.querySelector('[data-act=pvp-unwatch]').click();
 await until(() => !A.document.querySelector('.pvp-spec'), 5000, 'départ du spectateur');

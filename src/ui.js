@@ -1584,7 +1584,7 @@ class UI {
       case 'start': this.startOnline(m); break;
       case 'state': if (g) { g.load(m.view); this.scheduleRender(); } break;
       case 'ask': if (g) this.onlineAsk(m); break;
-      case 'clock': v.clock = { ...m, at: Date.now() }; this.tickClock(); break;
+      case 'clock': v.clock = { ...m, at: Date.now() }; this.tickClock(); if (this.spectating) this.scheduleRender(); break; // spectateur : « Au tour de X… » suit la pendule
       case 'spectate': v.watching = v.watch ?? v.watching; v.watch = null; this.startOnline({ ...m, you: m.side, spectator: true }); break;
       case 'spectators': this.onSpectators(m.list ?? []); break;
       case 'player': if (g?.spectator) {
