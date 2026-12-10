@@ -1213,6 +1213,8 @@ class UI {
     const listOpts = cardOpts.filter(o => !groupeOpts.includes(o));
     const cardList = listOpts.length && showList && req.kind !== 'kickTurn'
       ? `<div class="row opts">${listOpts.map(o => this.cardHTML(o.card, { small: true, mirror: true, optId: o.id, hint: this.optionHint(req, o), copies: this.copiesLeft(req, o) })).join('')}</div>` : '';
+    // Cartes à choisir qui ne sont pas reprises dans la question : on dit où les toucher
+    if (!cardList && listOpts.length && req.kind !== 'kickTurn') hints.push(`<p class="hint pick">${this.pickWhere(listOpts)}</p>`);
     let key = 0;
     const isPass = isPassOpt;
     const buttons = otherOpts.map(o => {
@@ -1229,6 +1231,14 @@ class UI {
         ${groupeView}
         ${about.length === 1 ? `<div class="about"><div class="about-card">${this.cardHTML(about[0])}</div><div class="buttons about-btns">${buttons}${confirm}</div></div>` : `<div class="buttons">${buttons}${confirm}</div>`}
       </div>`;
+  }
+
+  /** « Touchez … » : où se trouvent les cartes à choisir (plateau, Main…), pour une question qui ne les liste pas. */
+  pickWhere(opts) {
+    const ZONES = { arena: "l'Arène", supports: 'les Soutiens', hand: 'votre Main', reserve: 'la Réserve', fosse: 'la Fosse', exil: "l'Exil", kicks: 'le combat' };
+    const where = [...new Set(opts.map(o => ZONES[o.card.zone] ?? 'le plateau'))];
+    const list = where.length > 1 ? `${where.slice(0, -1).join(', ')} ou ${where.at(-1)}` : where[0];
+    return `👆 Touchez ${opts.length > 1 ? 'une des cartes en surbrillance' : 'la carte en surbrillance'} dans ${list}${opts.length > 1 ? ` (${opts.length} possibles)` : ''}.`;
   }
 
   /** Pile de Soutiens identiques : la carte du dessus, avec le nombre de cartes empilées. */

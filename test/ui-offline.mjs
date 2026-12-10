@@ -36,11 +36,32 @@ for (const wide of [true, false]) {
   assert.ok(!w.document.querySelector('.match.pvp'), 'section PvP affichée sans serveur');
   w.document.querySelector('[data-act=start]').click();
   const t0 = Date.now();
-  let n = 0;
+  let n = 0, picks = 0, forced = false;
   while (!w.__dojo.game?.s.over) {
     const ui = w.__dojo, p = ui.pending;
+    if (n >= 6 && !forced && ui.pending) {
+      // Question type Huam : 8 cartes, toutes dans l'Arène, donc non listées → la question dit où toucher
+      forced = true;
+      const g = ui.game, saved = { pending: ui.pending, arena: g.p(1).arena };
+      const mk = (pid, zone, i) => ({ uid: 9000 + pid * 100 + i, id: 'RIBA', owner: pid, zone, faceDown: false, markers: [], tmp: {} });
+      g.p(1).arena = Array.from({ length: 8 }, (_, i) => mk(1, 'arena', i));
+      ui.pending = { req: { kind: 'target', title: 'Huam : rediriger ?', min: 1, max: 1, options: [...g.p(1).arena.map(c => ({ id: c.uid, label: 'x', card: c })), { id: 'none', label: 'Aucune' }] }, selected: new Set() };
+      ui.render();
+      assert.ok(!w.document.querySelector('#prompt .card[data-act=opt]'), 'cartes listées dans la question');
+      assert.equal(w.document.querySelector('#prompt .hint.pick')?.textContent, "👆 Touchez une des cartes en surbrillance dans l'Arène (8 possibles).", 'indication où toucher');
+      assert.equal(ui.pickWhere([{ card: mk(1, 'arena', 0) }, { card: mk(0, 'supports', 1) }, { card: mk(0, 'hand', 2) }]),
+        "👆 Touchez une des cartes en surbrillance dans l'Arène, les Soutiens ou votre Main (3 possibles).");
+      ui.pending = saved.pending; g.p(1).arena = saved.arena;
+      ui.render();
+    }
     if (p) {
       const req = p.req;
+      // Une carte à choisir est toujours visible dans la question, ou la question dit où la toucher
+      if (req.kind !== 'kickTurn' && req.options.some(o => o.card && !o.action && o.lieuIndex == null && (o.pick ?? o.id === o.card.uid))) {
+        ui.render();
+        const pr = w.document.querySelector('#prompt');
+        if (!pr.querySelector('.card[data-act=opt]')) { assert.ok(pr.querySelector('.hint.pick'), `où toucher la carte (${req.kind})`); picks++; }
+      }
       if (req.max > 1 || req.min === 0) ui.answer(req.options.filter(o => o.card).slice(0, req.min).map(o => o.id));
       else { const ok = req.options.filter(o => !o.blocked); ui.chooseOption((ok.length ? ok : req.options)[0].id); }
       n++;
@@ -49,12 +70,13 @@ for (const wide of [true, false]) {
     if (Date.now() - t0 > 180000) throw new Error('partie trop longue');
     await sleep(10);
   }
+  assert.ok(forced, 'question type Huam vérifiée');
   await until(() => w.document.querySelector('.end h2'), 5000, 'écran de fin');
   w.document.querySelector('.end [data-act=full-log]').click();
   assert.equal(w.document.querySelector('#modal .log.full').children.length, w.__dojo.game.s.log.length, 'journal complet');
   w.document.querySelector('.end [data-act=report]')?.click();
   assert.ok(JSON.parse(w.document.querySelector('#modal #export-text')?.value ?? 'null'), 'rapport depuis l\'écran de fin');
-  console.log(`${wide ? 'Grand écran' : 'Petit écran'} : ${n} décisions, « ${w.document.querySelector('.end h2').textContent} », Rapport : ${!!w.document.querySelector('[data-act=report]')}`);
+  console.log(`${wide ? 'Grand écran' : 'Petit écran'} : ${n} décisions, « ${w.document.querySelector('.end h2').textContent} », Rapport : ${!!w.document.querySelector('[data-act=report]')}, ${picks} question(s) à toucher sur le plateau`);
   await sleep(50); // laisser passer le rendu différé avant de fermer la fenêtre
   dom.window.close();
 }
