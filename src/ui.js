@@ -1134,7 +1134,8 @@ class UI {
   copiesLeft(req, o) {
     if (req.kind !== 'search' || !o.card || o.card.owner == null) return null;
     const zone = this.game.p(o.card.owner)[o.card.zone];
-    return Array.isArray(zone) ? zone.filter(c => c.id === o.card.id).length : null;
+    // En ligne, le contenu des pioches est inconnu (seulement leur nombre de cartes)
+    return Array.isArray(zone) && zone.every(Boolean) ? zone.filter(c => c.id === o.card.id).length : null;
   }
 
   promptHTML() {
@@ -1168,7 +1169,8 @@ class UI {
     const onBoard = new Set([...document.querySelectorAll('.board [data-uid]')].map(el => +el.dataset.uid));
     const showList = multi || cardOpts.some(o => !onBoard.has(o.card.uid)) || cardOpts.length <= 6;
     // Recherche d'un Perso du Groupe : tout le Groupe, du dessus vers le fond, pour savoir dans quel ordre viendront les recrues
-    const groupeOpts = ['recruitPick', 'search'].includes(req.kind) ? cardOpts.filter(o => o.card.zone === 'groupe' && o.card.owner != null) : [];
+    // (en ligne, l'ordre du Groupe est inconnu : on s'en tient à la liste des cartes proposées)
+    const groupeOpts = ['recruitPick', 'search'].includes(req.kind) ? cardOpts.filter(o => o.card.zone === 'groupe' && o.card.owner != null && g.p(o.card.owner).groupe.every(Boolean)) : [];
     let groupeView = '';
     if (groupeOpts.length) {
       const byUid = new Map(groupeOpts.map(o => [o.card.uid, o]));

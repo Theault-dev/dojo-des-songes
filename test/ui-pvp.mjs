@@ -45,7 +45,8 @@ async function openPage(path, cookie, deck, wide) {
 
 const deckA = { id: 'da', name: 'Deck Alice', lieu: J1.lieu, groupe: J1.groupe, songe: J1.songe };
 const r2 = randomDeck(1001, 'FEU');
-const deckB = { id: 'db', name: 'Deck Bob', lieu: r2.lieu, groupe: r2.groupe, songe: r2.songe };
+// Royaume des 2 Déesses : recherches dans le Songe et le Groupe, dont le client ne connaît que le nombre de cartes
+const deckB = { id: 'db', name: 'Deck Bob', lieu: 'DEESSES', groupe: r2.groupe, songe: r2.songe };
 const A = await openPage('/', await login('Alice'), deckA, true);
 await until(() => A.document.querySelector('[data-act=pvp-create]'), 5000, 'bouton Créer un salon');
 A.document.querySelector('[data-act=pvp-create]').click();
@@ -60,18 +61,23 @@ await until(() => A.__dojo.online && B.__dojo.online, 5000, 'début de partie');
 await until(() => A.document.querySelector('.score.bot .who') && B.document.querySelector('.score.bot .who'), 5000, 'plateau');
 console.log('Partie lancée. Alice voit :', A.document.querySelector('.score.bot .who').textContent, '| Bob voit :', B.document.querySelector('.score.bot .who').textContent);
 
-let n = 0, clicks = 0;
+let n = 0, clicks = 0, searches = 0;
 const play = w => {
   const ui = w.__dojo, p = ui.pending;
   if (!p) return false;
   const req = p.req;
+  if (['search', 'recruitPick'].includes(req.kind)) {
+    searches++;
+    ui.render();
+    assert.equal(w.document.querySelector('#prompt .prompt-title')?.textContent, req.title, `question ${req.kind} non affichée`);
+  }
   if (req.max > 1 || req.min === 0) {
     const cards = req.options.filter(o => o.card && o.pick);
     const want = req.min + Math.floor(Math.random() * (Math.min(req.max, cards.length) - req.min + 1));
     for (const o of cards.sort(() => Math.random() - 0.5).slice(0, want)) ui.chooseOption(o.id);
     ui.answer([...p.selected]);
   } else {
-    const ok = req.options.filter(o => !o.blocked), pool = ok.length ? ok : req.options;
+    const ok = req.options.filter(o => !o.blocked), lieu = ok.filter(o => o.lieuIndex != null), pool = lieu.length ? lieu : ok.length ? ok : req.options;
     const o = pool[Math.floor(Math.random() * pool.length)];
     const btn = w.document.querySelector(`#prompt [data-act=opt][data-id="${o.id}"]`);
     if (btn && n % 2) { btn.click(); clicks++; } else ui.chooseOption(o.id);
@@ -103,6 +109,7 @@ console.log('Alice :', A.document.querySelector('.end-score').textContent.replac
 assert.ok(endA && endB, 'écran de fin');
 assert.match(A.document.querySelector('.end .hint')?.textContent ?? '', /Mélange vérifié/);
 assert.ok(checked, 'vérifications en cours de partie');
+assert.ok(searches > 0, 'aucune recherche jouée');
 // Retour à l'accueil, puis abandon d'une seconde partie
 // Journal complet pour les deux joueurs, rapport (graine, decks) pour aucun
 for (const w of [A, B]) {
