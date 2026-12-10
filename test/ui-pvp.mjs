@@ -60,6 +60,30 @@ await until(() => A.__dojo.online && B.__dojo.online, 5000, 'début de partie');
 await until(() => A.document.querySelector('.score.bot .who') && B.document.querySelector('.score.bot .who'), 5000, 'plateau');
 console.log('Partie lancée. Alice voit :', A.document.querySelector('.score.bot .who').textContent, '| Bob voit :', B.document.querySelector('.score.bot .who').textContent);
 
+// Spectateur : Alice partage le lien de son siège, Carl regarde sans voir aucune main
+A.document.querySelector('[data-act=pvp-watch-link]').click();
+const watchUrl = await until(() => A.document.querySelector('#watch-url')?.value, 3000, 'lien spectateur');
+assert.match(watchUrl, /\?watch=/, 'lien spectateur');
+A.document.querySelector('.modal [data-act=close]').click();
+const C = await openPage(new URL(watchUrl).pathname + new URL(watchUrl).search, await login('Carl'), { ...deckA, name: 'Deck Carl' }, false);
+await until(() => C.document.querySelector('[data-act=pvp-watch]'), 5000, 'bouton Regarder la partie');
+assert.equal(C.location.search, '', 'lien spectateur laissé dans l\'URL');
+C.document.querySelector('[data-act=pvp-watch]').click();
+await until(() => C.document.querySelector('.game') && C.document.querySelector('.score.me .who'), 5000, 'plateau du spectateur');
+assert.ok(!C.document.querySelector('[data-act=forfeit]'), 'abandon chez le spectateur');
+assert.ok(C.document.querySelector('[data-act=pvp-unwatch]'), 'bouton Quitter du spectateur');
+assert.ok(!C.document.querySelector('[data-act=pvp-watch-link]'), 'lien spectateur chez le spectateur');
+assert.equal(C.document.querySelector('.score.me .who').textContent, 'Alice', 'joueur du bas chez le spectateur');
+const cHand = [...C.document.querySelectorAll('.hand [data-uid]')];
+assert.ok(cHand.every(el => el.classList.contains('back')), 'main visible chez le spectateur');
+assert.equal(cHand.length, C.__dojo.game.p(0).hand.length, 'dos de la main du bas');
+for (const w of [A, B]) await until(() => w.document.querySelector('.pvp-spec')?.textContent.includes('1'), 5000, 'compteur de spectateurs');
+assert.match(A.document.querySelector('.pvp-spec').title, /Carl/, 'pseudo du spectateur');
+C.document.querySelector('[data-act=pvp-unwatch]').click();
+await until(() => !A.document.querySelector('.pvp-spec'), 5000, 'départ du spectateur');
+await until(() => !C.__dojo.online && C.document.querySelector('.match.pvp'), 5000, 'retour à l\'accueil du spectateur');
+console.log('Spectateur : vu, compté, reparti.');
+
 let n = 0, clicks = 0;
 const play = w => {
   const ui = w.__dojo, p = ui.pending;
@@ -121,12 +145,25 @@ B.document.querySelector('.end [data-act=menu-now]').click();
 await until(() => B.document.querySelector('[data-act=pvp-join]'), 3000, 'accueil Bob');
 B.document.querySelector('[data-act=pvp-join]').click();
 await until(() => A.__dojo.online && B.__dojo.online && !A.__dojo.game.s.over, 5000, 'seconde partie');
+// Carl regarde la seconde partie depuis le lien de Bob : Bob est en bas, fin neutre
+C.__dojo.pvp.watch = new URL(B.__dojo.watchUrl()).searchParams.get('watch');
+C.__dojo.renderSetup();
+C.document.querySelector('[data-act=pvp-watch]').click();
+await until(() => C.__dojo.spectating && C.document.querySelector('.score.me .who')?.textContent === 'Bob', 5000, 'spectateur de la seconde partie');
+await until(() => A.document.querySelector('.pvp-spec'), 5000, 'compteur, seconde partie');
 B.document.querySelector('[data-act=forfeit]').click();
 B.document.querySelector('[data-act=forfeit-now]').click();
 await until(() => A.document.querySelector('.end h2'), 5000, 'fin par abandon');
 console.log('Abandon : Alice « ' + A.document.querySelector('.end h2').textContent + ' », Bob « ' + (await until(() => B.document.querySelector('.end h2'))).textContent + ' »');
+const endC = (await until(() => C.document.querySelector('.end h2'), 5000, 'fin chez le spectateur')).textContent;
+console.log('Spectateur :', endC, '|', C.document.querySelector('.end-score').textContent.replace(/\s+/g, ' ').trim());
+assert.equal(endC, 'Alice gagne par abandon', 'fin chez le spectateur');
+assert.match(C.document.querySelector('.end-score').textContent, /^Bob \d+/, 'score du bas chez le spectateur');
+assert.equal(C.__dojo.pvp.watching, null, 'partie regardée terminée');
+C.document.querySelector('.end [data-act=menu-now]').click();
+await until(() => !C.__dojo.online && C.document.querySelector('.match.pvp'), 3000, 'accueil du spectateur');
 assert.deepEqual(errors, [], 'erreurs JavaScript');
 console.log('OK : aucune erreur JavaScript');
-A.close(); B.close();
+A.close(); B.close(); C.close();
 await srv.close();
 process.exit(0);
