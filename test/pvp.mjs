@@ -2,12 +2,12 @@
 // node test/pvp.mjs [nombre de parties=40] [graine=1]
 import assert from 'node:assert/strict';
 import { Game, mulberry32 } from '../src/engine.js';
-import { isVisible } from '../src/pvp/view.js';
+import { isVisible, SPECTATOR } from '../src/pvp/view.js';
 import { createRemoteGame, mixSeed, commitSeed } from '../src/pvp/remote.js';
 import { randomDeck, KWS } from './decks.mjs';
 
 const N = +process.argv[2] || 40, S0 = +process.argv[3] || 1;
-const stats = { games: 0, states: 0, asks: 0, rejected: 0, secretLogs: 0, maskedSeen: 0, pileOptions: 0 };
+const stats = { games: 0, states: 0, asks: 0, rejected: 0, secretLogs: 0, maskedSeen: 0, pileOptions: 0, spectatorStates: 0 };
 
 /** Toutes les cartes du moteur, toutes zones confondues. */
 function allCards(g) {
@@ -34,12 +34,16 @@ function checkState(rg, viewer, view, openDecks) {
   for (const bad of ['"uid"', '"seed"', '"trace"', '"answers"', '"config"']) assert.ok(!json.includes(bad), `la vue contient ${bad}`);
   // Pioches : des nombres, jamais de liste (même pour leur propriétaire)
   for (const p of view.players) { assert.equal(p.songe, undefined); assert.equal(p.groupe, undefined); }
-  // Main adverse : seulement un nombre
-  const opp = view.players[1 - viewer];
-  assert.equal(opp.hand, null, 'main adverse envoyée');
-  assert.equal(opp.counts.hand, g.p(1 - viewer).hand.length);
-  // Lieu adverse caché tant qu'il n'est pas révélé (sauf deck ouvert)
-  if (!openDecks && !g.p(1 - viewer).lieuRevealed) assert.equal(opp.lieu, null, 'Lieu adverse révélé trop tôt');
+  // Mains cachées (celle de l'adversaire, ou les deux pour un spectateur) : seulement un nombre
+  const others = viewer === SPECTATOR ? [0, 1] : [1 - viewer];
+  for (const o of others) {
+    const opp = view.players[o];
+    assert.equal(opp.hand, null, 'main cachée envoyée');
+    assert.equal(opp.counts.hand, g.p(o).hand.length);
+    // Lieu caché tant qu'il n'est pas révélé (sauf deck ouvert)
+    if (!openDecks && !g.p(o).lieuRevealed) assert.equal(opp.lieu, null, 'Lieu révélé trop tôt');
+    if (viewer === SPECTATOR) assert.deepEqual(opp.decklist, openDecks ? { lieu: g.p(o).deck.lieu, groupe: [...g.p(o).deck.groupe].sort(), songe: [...g.p(o).deck.songe].sort() } : undefined);
+  }
   // Chaque carte montrée est bien visible pour ce joueur, et une carte cachée n'a pas de poignée
   const handles = rg.agents[0].handles.seen[viewer];
   const cards = allCards(g);
@@ -59,7 +63,7 @@ function checkState(rg, viewer, view, openDecks) {
   // Journal : les lignes secrètes adverses sont masquées
   g.s.log.forEach((l, i) => {
     if (l.to == null) return;
-    if (l.to !== viewer) { assert.equal(view.log[i].text, l.masked); stats.maskedSeen++; }
+    if (viewer === SPECTATOR || l.to !== viewer) { assert.equal(view.log[i].text, l.masked); stats.maskedSeen++; }
     else assert.equal(view.log[i].text, l.text);
   });
 }
@@ -122,10 +126,13 @@ async function playOne(seed, openDecks) {
       assert.equal(rg.answer(pid, { seq: msg.seq, answer: 'o0' }).error, 'no-pending');
     });
   };
-  rg = createRemoteGame({ decks, names: ['A', 'B'], seed, openDecks, send });
+  const spectators = { has: () => true, send: m => { if (m.type === 'state') { checkState(rg, SPECTATOR, m.view, openDecks); stats.spectatorStates++; } assert.notEqual(m.type, 'ask'); } };
+  rg = createRemoteGame({ decks, names: ['A', 'B'], seed, openDecks, send, spectators });
   const result = await Promise.race([rg.run(), new Promise((_, rej) => setTimeout(() => rej(new Error(`TIMEOUT graine ${seed}`)), 30000))]);
   assert.ok(rg.game.s.over, 'partie non terminée');
   stats.secretLogs += rg.game.s.log.filter(l => l.to != null).length;
+
+  assert.deepEqual(rg.spectatorView(), rg.view(SPECTATOR));
 
   // Deck ouvert : decklist adverse triée, jamais la sienne
   const v0 = rg.view(0);
@@ -154,5 +161,6 @@ assert.notEqual(await mixSeed('s', ['a', 'b']), await mixSeed('s', ['a', 'c']));
 assert.match(await commitSeed('s'), /^[0-9a-f]{64}$/);
 
 assert.ok(stats.rejected > 0 && stats.asks > 0);
+assert.ok(stats.spectatorStates > 0);
 console.log(`OK ${stats.games}/${N} parties, ${stats.states} vues et ${stats.asks} questions vérifiées, ${stats.rejected} réponses invalides refusées,`
   + ` ${stats.secretLogs} lignes secrètes (${stats.maskedSeen} vues masquées), ${stats.pileOptions} options tirées d'une pioche — ${((Date.now() - t0) / N).toFixed(0)} ms/partie`);

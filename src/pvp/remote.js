@@ -8,7 +8,7 @@
 // Le transport (WebSocket…) est fourni par l'appelant via `send`.
 // ─────────────────────────────────────────────────────────────
 import { Game } from '../engine.js';
-import { HandleMap, viewFor, requestFor } from './view.js';
+import { HandleMap, viewFor, requestFor, SPECTATOR } from './view.js';
 
 // Node 18 n'expose pas `crypto` en global (Node ≥ 20 et les navigateurs, si)
 const webcrypto = globalThis.crypto ?? (await import('node:crypto')).webcrypto;
@@ -104,24 +104,32 @@ export async function commitSeed(serverSeed) {
  *  - `{ type: 'event', name, data }` : événement visuel (dé, combo, dégâts…), public.
  * `replay` : réponses déjà données (reprise après redémarrage du serveur) ; rien n'est envoyé pendant le rejeu.
  * `counterDelay`, `onAsk`, `onAnswer` : voir RemoteAgent.
- * Renvoie `{ game, agents, run(), view(pid), answer(pid, msg), reconnect(pid) }`.
+ * `spectators` : `{ has(), send(msg) }`, canal des spectateurs (vue neutre, événements publics) ; rien pendant le rejeu.
+ * Renvoie `{ game, agents, run(), view(pid), spectatorView(), answer(pid, msg), reconnect(pid) }`.
  */
-export function createRemoteGame({ decks, names, seed, first = null, openDecks = false, send, replay = [], counterDelay, onAsk, onAnswer }) {
+export function createRemoteGame({ decks, names, seed, first = null, openDecks = false, send, replay = [], counterDelay, onAsk, onAnswer, spectators = null }) {
   const handles = new HandleMap();
   const shared = { replay: [...replay], counterDelay, onAsk, onAnswer };
   const agents = [0, 1].map(pid => new RemoteAgent({ pid, handles, send: msg => send(pid, msg), shared }));
   let scheduled = false, game = null;
   const view = pid => viewFor(game, pid, handles, { openDecks });
-  const flush = () => { scheduled = false; if (shared.replay.length) return; for (const pid of [0, 1]) send(pid, { type: 'state', view: view(pid) }); };
+  const spectatorView = () => view(SPECTATOR);
+  const flush = () => {
+    scheduled = false;
+    if (shared.replay.length) return;
+    for (const pid of [0, 1]) send(pid, { type: 'state', view: view(pid) });
+    if (spectators?.has()) spectators.send({ type: 'state', view: spectatorView() });
+  };
   const onUpdate = () => { if (!scheduled) { scheduled = true; queueMicrotask(flush); } };
   const onEvent = (name, data) => {
     if (shared.replay.length) return;
     const pub = Object.fromEntries(Object.entries(data ?? {}).filter(([, x]) => x === null || ['number', 'string', 'boolean'].includes(typeof x) || Array.isArray(x)));
     for (const pid of [0, 1]) send(pid, { type: 'event', name, data: pub });
+    if (spectators?.has()) spectators.send({ type: 'event', name, data: pub });
   };
   game = new Game({ decks, names, agents, seed, first, onUpdate, onEvent });
   return {
-    game, agents, view,
+    game, agents, view, spectatorView,
     /** Vrai tant que des réponses à rejouer restent (le rejeu n'est pas allé à son terme). */
     get replaying() { return shared.replay.length > 0; },
     run: async () => { const r = await game.run(); flush(); return r; },
