@@ -1,6 +1,6 @@
 // Runs the Expert search again on one recorded decision, with several seeds and budgets.
 //   node tools/expert/probe.mjs <report.json> <answerIndex> [--sims 200,900] [--seeds 8] [--workers 4] [--horizon 1] [--time ms]
-//     [--know-list | --no-know-list] [--old-puzzle] [--json]
+//     [--know-list | --no-know-list] [--old-puzzle] [--json] [--model file.json]
 // The UI splits the budget between independent workers and merges their statistics: --workers does the same, one after the other.
 // SRC=<dir> probes the sources of another checkout (also before the semantic keys: `search` then still needs `optionIds`).
 // The search knows the opponent's decklist as in the game when the report says so (`bot.knowList`, older reports: no).
@@ -16,7 +16,9 @@ const HORIZON = +opt('horizon', 1), TIME = +opt('time', 1e9);
 const src = f => pathToFileURL(path.resolve(process.env.SRC ?? new URL('../../src', import.meta.url).pathname, f)).href;
 const { Game } = await import(src('engine.js'));
 const { Bot, withoutBlocked } = await import(src('bot.js'));
-const { search, bestOf, searchTier, VALUE_MODEL } = await import(src('expert.js'));
+const { search, bestOf, searchTier, VALUE_MODEL: CURRENT_MODEL } = await import(src('expert.js'));
+// --model <file.json>: search with another value model (from tools/expert/value-fit.mjs)
+const VALUE_MODEL = opt('model', null) ? JSON.parse(fs.readFileSync(opt('model'), 'utf8')) : CURRENT_MODEL;
 const { LIEU_ACTIONS } = await import(src('effects.js'));
 if (args.includes('--old-puzzle')) LIEU_ACTIONS.CRANE[1].can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length);
 

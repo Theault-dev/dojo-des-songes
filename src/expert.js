@@ -292,7 +292,13 @@ export function features(g, pid) {
   return [1, n / 6, rd, rd * n / 6, (g.s.first === pid ? 1 : 0), ...me.map((v, i) => v - op[i]), ...me, ...op];
 }
 
+/** Features as a model reads them: `expand: 'night'` adds each feature (but the constant and the night) times night/6. */
+export function modelInput(model, f) {
+  return model.expand === 'night' ? [...f, ...f.slice(2).map(x => x * f[1])] : f;
+}
+
 export function predict(model, f) {
+  f = modelInput(model, f);
   let z = 0;
   for (let i = 0; i < f.length; i++) z += model.w[i] * (f[i] - model.mu[i]) / model.sd[i];
   return 1 / (1 + Math.exp(-z));
