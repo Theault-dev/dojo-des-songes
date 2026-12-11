@@ -43,7 +43,8 @@ export const reportConfig = rep => ({ mulligan: 'split', oppCrep: false, ...rep.
 
 export class GameOver extends Error {}
 
-const NIGHT_TMP = ['nightAura', 'protected', 'notInControl', 'cannotFight', 'nightKw', 'nightInciblable', 'auraZero', 'ownLocked'];
+// fanboyBy / fanboyWatch : le verrou de Fan Boy tombe en fin de nuit, il faut le relancer au Crépuscule suivant
+const NIGHT_TMP = ['nightAura', 'protected', 'notInControl', 'cannotFight', 'nightKw', 'nightInciblable', 'auraZero', 'ownLocked', 'fanboyBy', 'fanboyWatch'];
 
 export class Game {
   /** decks : deux objets { id, name, lieu, groupe: [ids], songe: [ids] } */
@@ -410,7 +411,7 @@ export class Game {
     return true;
   }
 
-  /** Fan Boy : ce Perso ne peut pas activer une capacité qui le renvoie, l'exile, l'échange ou le retourne, tant que le Fan Boy qui l'a ciblé est visible. */
+  /** Fan Boy : ce Perso ne peut pas activer une capacité qui le renvoie, l'exile, l'échange ou le retourne, tant que le Fan Boy qui l'a ciblé est visible, jusqu'à la fin de la nuit. */
   fanboyLocked(card) {
     const by = card.tmp.fanboyBy;
     return by != null && this.visibleArena(by).some(c => c.id === 'FANBOY' && c.tmp.fanboyWatch?.includes(card.uid));

@@ -347,7 +347,7 @@ export const PERSO_ACTIONS = {
     run: async (g, pid, c) => g.activate(pid, c, 'La corde autour du cou', async () => {
       const t = await g.target(pid, g.visibleArena(opp(pid)), 'Perso adverse à surveiller');
       if (t) {
-        // Le verrou tient tant que ce Fan Boy reste visible et que la cible ne quitte pas l'Arène (put() vide leurs tmp)
+        // Le verrou tient tant que ce Fan Boy reste visible et que la cible ne quitte pas l'Arène (put() vide leurs tmp), jusqu'à la fin de la nuit (NIGHT_TMP)
         t.tmp.fanboyBy = pid;
         c.tmp.fanboyWatch = [...(c.tmp.fanboyWatch ?? []), t.uid];
         g.log(`${g.label(t)} ne peut plus se renvoyer, s’exiler ni se retourner par sa capacité.`, pid);
