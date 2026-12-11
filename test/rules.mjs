@@ -2,6 +2,7 @@ import { Game } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
 import { validateDeck, sharesName, CARDS, DECK_RULES } from '../src/data.js';
 import { LIEU_ACTIONS, PERSO_ACTIONS, SUPPORT_ACTIONS, actionsFor, stripGain, unactivated } from '../src/effects.js';
+import * as FX from '../src/effects.js';
 import { randomDeck } from './decks.mjs';
 import assert from 'node:assert/strict';
 
@@ -260,6 +261,28 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   t.put(fb, 'groupe');
   t.put(fb, 'arena');
   assert.ok(!t.fanboyLocked(locki), 'Fan Boy revenu dans l’Arène : l’ancien verrou ne revient pas');
+}
+
+// Deux Soutiens du même nom ne s'activent pas pendant une même nuit (un même Soutien peut se réactiver si son texte le permet)
+for (const id of ['MUR_FORCE', 'BATTE']) {
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const mk = (pid, cid, uid, zone, extra = {}) => { const c = { uid, id: cid, owner: pid, zone, faceDown: false, markers: [], tmp: {}, ...extra }; t.p(pid)[zone].push(c); return c; };
+  const [roi, toro] = [mk(0, 'ROI_FURY', 960, 'arena'), mk(1, 'TORO', 961, 'arena')];
+  const [s1, s2] = [mk(0, id, 962, 'supports', { slot: 0 }), mk(0, id, 963, 'supports', { slot: 1 })];
+  const side = (pid, f) => ({ pid, fighter: f.uid, kicks: [], max: 2, turns: 0, realPosed: 0, effects: [] });
+  const fight = () => { t.s.combat = { attacker: 0, sides: { 0: side(0, roi), 1: side(1, toro) }, restrict: {}, usedCombat: new Set(), stage: 'Fin du combat', final: { 0: 10, 1: 5 } }; };
+  const ag = { ask: async (g, pid, req) => req.options.at(-1).id };
+  t.agents = [ag, ag];
+  fight();
+  const offered = () => (id === 'MUR_FORCE' ? actionsFor(t, 0, 'finCombat').filter(a => a.card?.id === id) : FX.availableDamages(t, 0).filter(d => d.id === id));
+  assert.equal(offered().length, 1, id);
+  if (id === 'MUR_FORCE') await offered()[0].run();
+  else { t.markSupport(s1); assert.equal(t.readySupport(0, id), s1, 'le Soutien déjà activé reste disponible'); t.discard(s1); }
+  assert.equal(offered().length, 0, `second ${id} refusé la même nuit`);
+  await t.endOfNight();
+  fight();
+  assert.equal(offered().length, 1, `nuit suivante : le second ${id} s’active`);
+  assert.equal(offered()[0].card, s2);
 }
 
 console.log('rules OK', log.map(l => `${l.pid}:${l.z}`).join(' '));

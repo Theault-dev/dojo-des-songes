@@ -701,7 +701,7 @@ export function actionsFor(g, pid, win) {
   const seen = new Set();
   for (const c of g.visibleSupports(pid)) {
     const spec = SUPPORT_ACTIONS[c.id];
-    if (!spec || !inWin(spec) || seen.has(c.id) || !onceOk(spec, c)) continue;
+    if (!spec || !inWin(spec) || seen.has(c.id) || !onceOk(spec, c) || !g.supportReady(c)) continue;
     if (c.byEffectNight === g.s.night) continue; // posé par un effet : inactivable cette nuit
     if (win === 'crepuscule' && g.s.active !== pid && !spec.anyCrep) continue;
     if (spec.can && !spec.can(g, pid, c)) continue;
@@ -780,9 +780,10 @@ export async function onSupportPosed(g, pid, c) {
 /** Après la pose d'un Kick (déclencheurs indépendants de sa propre capacité). */
 export async function afterKickPosed(g, pid, k, star = k.zone === 'kicks' && k.rang === '★') {
   const c = g.s.combat;
-  if (c && star && g.hasKw(g.fighter(pid), 'LUCKY STARS') && g.hasSupport(pid, 'FOUTEURS') && !c.usedCombat.has(`fouteurs${pid}`)) {
+  const fouteurs = c && star && g.hasKw(g.fighter(pid), 'LUCKY STARS') && g.readySupport(pid, 'FOUTEURS');
+  if (fouteurs && !c.usedCombat.has(`fouteurs${pid}`)) {
     c.usedCombat.add(`fouteurs${pid}`);
-    await g.activate(pid, g.hasSupport(pid, 'FOUTEURS'), 'Fouteurs de merde', () => fouteursRoll(g, pid));
+    await g.activate(pid, fouteurs, 'Fouteurs de merde', () => fouteursRoll(g, pid));
   }
 }
 
@@ -1136,7 +1137,7 @@ export function counterOptions(g, pid, ev) {
     // R39 : l'exil est ici le coût de sa propre capacité — son effet fait partie de la même activation
     const ah = t && g.hasKw(t, 'FANTASY STARS') && perso('ALANA_HUAM', "Jump dans l'inconnu");
     if (ah) add(ah, "Jump dans l'inconnu", "Alana & Huam — Jump dans l'inconnu (exil)", () => g.exile(ah, null, { self: true, ownCost: true }), () => alanaHuamEffect(g, pid));
-    const ext = t && ['Hikari', 'Raiden', 'Hikari & Raiden'].includes(name) && g.hasSupport(pid, 'EXTREMIS');
+    const ext = t && ['Hikari', 'Raiden', 'Hikari & Raiden'].includes(name) && g.readySupport(pid, 'EXTREMIS');
     if (ext) out.push({ id: ext.uid, card: ext, label: 'Sauvé in extremis (défausse)', pay: async () => g.discard(ext), after: async () => {
       // Texte de la carte : Aura ≤ nuit + 1
       const swaps = g.selfLocked(t) ? [] : p.reserve.filter(c => ['Hikari', 'Raiden', 'Hikari & Raiden'].includes(g.def(c).name) && g.aura(c) <= g.s.night + 1);
@@ -1188,7 +1189,7 @@ export async function elvisPayment(g, pid, elvis) {
 
 /** L'art de la destruction : un Perso « Attila band » quitte l'Arène. */
 export async function onAttilaLeaves(g, pid) {
-  const art = g.hasSupport(pid, 'ART_DESTRUCTION');
+  const art = g.readySupport(pid, 'ART_DESTRUCTION');
   if (!art || g.usedThisPhase(`art${pid}`)) return;
   g.markPhase(`art${pid}`);
   const o = opp(pid), po = g.p(o);
@@ -1270,7 +1271,7 @@ export function availableDamages(g, w) {
     if (g.def(k).abType === 'DÉGÂT' && g.kickCondMet(k, g.s.combat.tieKw?.[w]) && !k.countered && !k.silenced && DAMAGES[k.id]) out.push(mk(k.id, g.def(k).name, k));
   const f = g.fighter(w), sd = g.side(w);
   if (f && sd.comboActive && g.def(f).abType === 'DÉGÂT' && DAMAGES[f.id]) out.push(mk(f.id, `${g.def(f).name} — ${g.def(f).sub}`, f));
-  const batte = g.hasSupport(w, 'BATTE');
+  const batte = g.readySupport(w, 'BATTE');
   if (batte) out.push(mk('BATTE', 'Batte des Titans', batte, () => g.discard(batte)));
   const moby = g.p(w).arena.find(c => c.id === 'MOBY' && g.persoCanAct(c) && !g.isFighter(c));
   if (moby && (g.hasKw(f, 'POISSON') || g.hasKw(f, 'LUCKY STARS')))
@@ -1369,7 +1370,7 @@ export async function endOfCombatTriggers(g, att) {
     // Titan Métro : condition officielle « À la fin d'un combat »
     if (f?.id === 'TITAN_METRO' && g.persoCanAct(f))
       await g.activate(pid, f, 'Manger !', () => { const n = g.draw(pid, 2); g.log(`${g.pname(pid)} pioche ${n} carte(s).`, pid); });
-    const indo = g.hasSupport(pid, 'INDOMPTABLES');
+    const indo = g.readySupport(pid, 'INDOMPTABLES');
     if (indo && f && g.hasKw(f, 'INDOMPTABLES'))
       await g.activate(pid, indo, 'Puissance des Indomptables', () => {
         if (c.final[pid] >= 17) g.gainFame(pid, 1, 'Puissance des Indomptables');
@@ -1398,7 +1399,7 @@ export async function afterDamageTriggers(g, att) {
       g.log('Vos Persos « Attila band » sont « Feu » cette nuit.', pid);
       await g.flush();
     }
-    const surv = g.hasSupport(pid, 'SURVIVRE');
+    const surv = g.readySupport(pid, 'SURVIVRE');
     if (surv && f && g.hasKw(f, 'FANTASY STARS') && c.winners.includes(o) && !sd.damaged)
       await g.activate(pid, surv, 'Survivre une nuit de plus', () => { g.gainFame(pid, 1, 'Survivre une nuit de plus'); g.recruit(pid); });
   }

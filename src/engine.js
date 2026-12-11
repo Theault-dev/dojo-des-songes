@@ -142,6 +142,20 @@ export class Game {
   /** Soutiens visibles : le dessus de chaque pile, s'il n'est pas face cachée. */
   visibleSupports(pid) { return this.supportStacks(pid).map(s => s[s.length - 1]).filter(c => !c.faceDown); }
   hasSupport(pid, id) { return this.visibleSupports(pid).find(c => c.id === id) ?? null; }
+  /**
+   * Pendant une même nuit, deux Soutiens du même nom ne s'activent pas : le premier activé garde le nom jusqu'à la fin
+   * de la nuit (il peut se réactiver si son propre texte le permet), un autre exemplaire ne le peut plus.
+   */
+  supportReady(card) {
+    const tag = `Soutien|${this.def(card).name}|`;
+    return ![...this.p(card.owner).nightUsed].some(k => k.startsWith(tag) && k !== tag + card.uid);
+  }
+  markSupport(card) { if (this.def(card).type === 'S') this.p(card.owner).nightUsed.add(`Soutien|${this.def(card).name}|${card.uid}`); }
+  /** Le Soutien `id` visible de `pid` qui peut encore s'activer cette nuit (celui déjà activé d'abord). */
+  readySupport(pid, id) {
+    const cs = this.visibleSupports(pid).filter(c => c.id === id && this.supportReady(c));
+    return cs.find(c => this.usedTonight(pid, `Soutien|${this.def(c).name}|${c.uid}`)) ?? cs[0] ?? null;
+  }
   control(pid) {
     const sum = this.visibleArena(pid).filter(c => !c.tmp.notInControl).reduce((a, c) => a + this.aura(c), 0);
     return Math.max(0, sum + this.p(pid).controlMod);
@@ -425,6 +439,7 @@ export class Game {
    */
   async activate(pid, source, label, fn, { isCombo = false, felin = null } = {}) {
     this.log(`${this.pname(pid)} active ${label}.`, pid);
+    if (source) this.markSupport(source);
     await this.flush();
     const ar = felin ? await this.preAcceptRefuse(pid, label, felin) : null;
     const countered = await this.offerCounter(this.other(pid), { kind: isCombo ? 'combo' : 'capacity', by: pid, source, label });
@@ -457,6 +472,7 @@ export class Game {
       if (!o) return false;
       this.log(`${this.pname(pid)} contre avec ${o.label}.`, pid);
       this.emit('counter', { pid, label: o.label });
+      if (o.card) this.markSupport(o.card);
       await o.pay();
       await this.flush();
       if (!o.passive && await this.offerCounter(this.other(pid), { kind: 'capacity', by: pid, source: o.card, label: o.label, counters: ev })) {
@@ -536,8 +552,10 @@ export class Game {
    * et Young Infinity (l'adversaire est obligé de choisir les deux) — décisions d'arbitrage.
    */
   fiestaDraw(actor) {
-    if (!this.hasSupport(actor, 'FIESTA') || this.usedThisPhase(`fiesta${actor}`)) return;
+    const fiesta = this.readySupport(actor, 'FIESTA');
+    if (!fiesta || this.usedThisPhase(`fiesta${actor}`)) return;
     this.markPhase(`fiesta${actor}`);
+    this.markSupport(fiesta);
     this.draw(actor, 1);
     this.log(`${this.pname(actor)} pioche une carte (Fiesta féline).`, actor);
   }
@@ -1206,6 +1224,7 @@ export class Game {
       { id: 'none', label: 'Aucun dégât' }]);
     if (ans === 'none') return;
     const dmg = dmgs[+ans.slice(2)];
+    if (dmg.card) this.markSupport(dmg.card);
     if (dmg.cost) await dmg.cost();
     this.log(`${this.pname(w)} inflige le dégât ${dmg.label}.`, w);
     // R60 : un dégât contré compte quand même comme infligé (un seul dégât par Perso et par combat)
