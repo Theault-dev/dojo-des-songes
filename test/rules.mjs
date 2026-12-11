@@ -285,4 +285,22 @@ for (const id of ['MUR_FORCE', 'BATTE']) {
   assert.equal(offered()[0].card, s2);
 }
 
+// Fiesta féline : une fois par phase ; défaussée après avoir pioché, la Fiesta du dessous ne pioche plus cette nuit
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const mk = uid => { const c = { uid, id: 'FIESTA', owner: 0, zone: 'supports', slot: 0, faceDown: false, markers: [], tmp: {} }; t.p(0).supports.push(c); return c; };
+  const [dessous, dessus] = [mk(970), mk(971)];
+  const draws = phase => { t.s.phase = phase; const h = t.p(0).hand.length; t.fiestaDraw(0); return t.p(0).hand.length - h; };
+  t.s.night = 3;
+  assert.equal(draws('Crépuscule — A'), 1, 'la Fiesta du dessus pioche');
+  assert.equal(draws('Crépuscule — A'), 0, 'une fois par phase');
+  assert.equal(draws('Crépuscule — B'), 1, 'phase suivante : elle pioche encore');
+  t.discard(dessus);
+  assert.deepEqual(t.visibleSupports(0), [dessous]);
+  assert.equal(draws('Baston — A'), 0, 'la Fiesta du dessous ne pioche pas la même nuit');
+  await t.endOfNight();
+  t.s.night = 4;
+  assert.equal(draws('Crépuscule — A'), 1, 'nuit suivante : la Fiesta du dessous pioche');
+}
+
 console.log('rules OK', log.map(l => `${l.pid}:${l.z}`).join(' '));
