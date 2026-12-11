@@ -85,7 +85,7 @@ for (const [lock, offered] of [['none', true], ['fanboy', false], ['fanboyHidden
   const t = new Game({ decks, names: ['A', 'B'], agents: [ag, ag], seed: 1, first: 0 });
   const put = (pid, id, extra = {}) => { const c = { uid: 900 + pid * 10 + t.p(pid).arena.length, id, owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {}, ...extra }; t.p(pid).arena.push(c); return c; };
   const yi = put(0, 'YOUNG_INF');
-  if (lock.startsWith('fanboy')) { put(1, 'FANBOY', { faceDown: lock === 'fanboyHidden' }); yi.tmp.fanboyBy = 1; }
+  if (lock.startsWith('fanboy')) { const fb = put(1, 'FANBOY', { faceDown: lock === 'fanboyHidden' }); yi.tmp.fanboyBy = 1; fb.tmp.fanboyWatch = [yi.uid]; }
   if (lock === 'tempoOpp') yi.tmp.protected = 1;
   if (lock === 'tempoOwn') yi.tmp.protected = 0;
   const r = await t.preAcceptRefuse(0, 'Négociation féroce');
@@ -223,6 +223,40 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
   t.p(0).groupe = [];
   await LIEU_ACTIONS.PLAINES[2].run(t, 0);
+}
+
+// Malice du corbeau : « Aura entre 2 et celle du combattant adverse » se lit dans les deux sens (face à Neil, Aura 1 : de 1 à 2)
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const card = (pid, id, uid) => { const c = { uid, id, owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {} }; t.p(pid).arena.push(c); return c; };
+  const [dolche, sonic] = [card(0, 'DOLCHE', 940), card(0, 'SONIC1', 941)];
+  card(0, 'SACHA', 942);
+  const neil = card(1, 'NEIL1', 943);
+  const side = (pid, f) => ({ pid, fighter: f.uid, kicks: [], max: 2, turns: 0, realPosed: 0, effects: [] });
+  t.s.combat = { attacker: 0, sides: { 0: side(0, dolche), 1: side(1, neil) }, restrict: {}, usedCombat: new Set(), stage: 'Début du combat' };
+  assert.equal(SUPPORT_ACTIONS.MALICE.blocked(t, 0), null, 'Sonic (Aura 1) est éligible face à une Aura 1');
+  sonic.tmp.auraZero = true;
+  assert.ok(SUPPORT_ACTIONS.MALICE.blocked(t, 0), 'Sacha (Aura 3) ne l’est pas face à une Aura 1');
+}
+
+// Fan Boy : le verrou tient tant que ce Fan Boy est visible, au-delà du Crépuscule suivant ; il tombe quand Fan Boy quitte l'Arène
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const card = (pid, id, uid) => { const c = { uid, id, owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {} }; t.p(pid).arena.push(c); return c; };
+  const [fb, locki] = [card(0, 'FANBOY', 950), card(1, 'LOCKI', 951)];
+  const ag = { ask: async (g, pid, req) => (req.kind === 'target' ? locki.uid : req.options.at(-1).id) };
+  t.agents = [ag, ag];
+  await PERSO_ACTIONS.FANBOY.run(t, 0, fb);
+  assert.ok(t.fanboyLocked(locki), 'Locki est surveillé');
+  t.s.night = 2;
+  await t.crepuscule(0);
+  assert.ok(t.fanboyLocked(locki), 'toujours surveillé au Crépuscule suivant de A');
+  fb.faceDown = true;
+  assert.ok(!t.fanboyLocked(locki), 'Fan Boy face cachée : pas de verrou');
+  fb.faceDown = false;
+  t.put(fb, 'groupe');
+  t.put(fb, 'arena');
+  assert.ok(!t.fanboyLocked(locki), 'Fan Boy revenu dans l’Arène : l’ancien verrou ne revient pas');
 }
 
 console.log('rules OK', log.map(l => `${l.pid}:${l.z}`).join(' '));

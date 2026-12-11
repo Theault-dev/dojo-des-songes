@@ -346,7 +346,12 @@ export const PERSO_ACTIONS = {
     blocked: (g, pid) => (g.targetCandidates(pid).length ? null : 'aucune cible adverse'),
     run: async (g, pid, c) => g.activate(pid, c, 'La corde autour du cou', async () => {
       const t = await g.target(pid, g.visibleArena(opp(pid)), 'Perso adverse à surveiller');
-      if (t) { t.tmp.fanboyBy = pid; g.log(`${g.label(t)} ne peut plus se renvoyer, s’exiler ni se retourner par sa capacité.`, pid); }
+      if (t) {
+        // Le verrou tient tant que ce Fan Boy reste visible et que la cible ne quitte pas l'Arène (put() vide leurs tmp)
+        t.tmp.fanboyBy = pid;
+        c.tmp.fanboyWatch = [...(c.tmp.fanboyWatch ?? []), t.uid];
+        g.log(`${g.label(t)} ne peut plus se renvoyer, s’exiler ni se retourner par sa capacité.`, pid);
+      }
     }) },
   VIOLETTA: { window: 'crepuscule', once: 'night', selfMove: true, anyCrep: true,
     blocked: (g, pid) => (g.p(opp(pid)).reserve.length ? null : 'la Réserve adverse est vide'),
@@ -549,7 +554,9 @@ function maliceCands(g, pid) {
   const of = g.fighter(opp(pid));
   const max = of ? g.aura(of) : 0;
   if (g.selfLocked(g.fighter(pid))) return [];
-  return g.visibleArena(pid).filter(x => !g.isFighter(x) && !g.selfLocked(x) && g.aura(x) >= 2 && g.aura(x) <= max);
+  // « entre 2 et celle du combattant adverse » se lit dans les deux sens : face à une Aura 1, de 1 à 2
+  const lo = Math.min(2, max), hi = Math.max(2, max);
+  return g.visibleArena(pid).filter(x => !g.isFighter(x) && !g.selfLocked(x) && g.aura(x) >= lo && g.aura(x) <= hi);
 }
 function cityVoltCands(g, pid) {
   const n = g.visibleArena(pid).filter(x => g.hasKw(x, 'FOUDRE')).length;

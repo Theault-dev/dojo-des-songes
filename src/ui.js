@@ -1261,7 +1261,7 @@ class UI {
     const combat = g.s.combat, sd = combat?.sides[c.owner];
     const geriko3 = sd && g.fighter(c.owner)?.id === 'GERIKO3' && (g.isFighter(c) || c.zone === 'kicks');
     if (d.type === 'P') {
-      if (c.tmp && g.fanboyLocked(c)) add('bad', 'Fan Boy adverse', 'Fan Boy', "Fan Boy adverse (La corde autour du cou) : son propriétaire ne peut pas activer de capacité qui renvoie, exile, échange ou retourne ce Perso, tant que Fan Boy reste visible, jusqu'au prochain Crépuscule adverse.");
+      if (c.tmp && g.fanboyLocked(c)) add('bad', 'Fan Boy adverse', 'Fan Boy', "Fan Boy adverse (La corde autour du cou) : son propriétaire ne peut pas activer de capacité qui renvoie, exile, échange ou retourne ce Perso, tant que Fan Boy reste visible.");
       if (tmp.protected != null) {
         if (tmp.protected === c.owner) add('good', 'Tempo', 'Tempo', "Tempo Temperus : ne peut pas être renvoyé, exilé ni échangé par une capacité ou un dégât adverse, cette nuit.");
         else add('bad', 'Tempo adverse', 'Tempo', "Tempo Temperus adverse : son propriétaire ne peut pas le renvoyer, l'exiler ni l'échanger par ses capacités, cette nuit.");

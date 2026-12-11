@@ -410,10 +410,10 @@ export class Game {
     return true;
   }
 
-  /** Fan Boy : ce Perso ne peut pas activer une capacité qui le renvoie, l'exile, l'échange ou le retourne. */
+  /** Fan Boy : ce Perso ne peut pas activer une capacité qui le renvoie, l'exile, l'échange ou le retourne, tant que le Fan Boy qui l'a ciblé est visible. */
   fanboyLocked(card) {
     const by = card.tmp.fanboyBy;
-    return by != null && this.visibleArena(by).some(c => c.id === 'FANBOY');
+    return by != null && this.visibleArena(by).some(c => c.id === 'FANBOY' && c.tmp.fanboyWatch?.includes(card.uid));
   }
 
   /**
@@ -825,8 +825,6 @@ export class Game {
     this.s.phase = `Crépuscule — ${p.name}`;
     this.log(`── Crépuscule — ${p.name}`);
     this.s.active = pid;
-    // Fan Boy : son verrou dure jusqu'au prochain Crépuscule de son propriétaire
-    for (const c of this.p(this.other(pid)).arena) if (c.tmp.fanboyBy === pid) delete c.tmp.fanboyBy;
 
     const flip = () => {
       for (const c of [...p.arena, ...p.reserve, ...p.supports]) {

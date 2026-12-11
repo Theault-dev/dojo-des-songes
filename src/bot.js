@@ -464,7 +464,7 @@ export class Bot {
 
   /** Opposing Persos whose ability Fan Boy really blocks. */
   fanboyTargets(g, pid) {
-    return g.visibleArena(1 - pid).filter(c => (PERSO_ACTIONS[c.id]?.selfMove || SELF_MOVE_COUNTERS.has(c.id)) && !g.isInciblable(c, pid));
+    return g.visibleArena(1 - pid).filter(c => (PERSO_ACTIONS[c.id]?.selfMove || SELF_MOVE_COUNTERS.has(c.id)) && !g.isInciblable(c, pid) && !g.fanboyLocked(c));
   }
 
   /** The Lieu can still search a Soutien: better before Soutenir, which is done once. */
