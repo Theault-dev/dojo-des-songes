@@ -1,6 +1,6 @@
 // Compares the options of one recorded decision on paired games: same state, same hidden cards, same random seed.
 //   node tools/expert/paired.mjs <report.json> <answerIndex> [--worlds 400] [--from 0] [--policy bot|search] [--sims 120]
-//     [--tails 1] [--only "label|label"] [--time seconds] [--rows file.json] [--know-list | --no-know-list] [--old-puzzle]
+//     [--tails 1] [--only "label|label"] [--time seconds] [--rows file.json] [--know-list | --no-know-list] [--old-puzzle] [--model file.json]
 // Hidden cards are drawn from the real decklists. Two policies play on, for both players:
 //   bot     the heuristic Bot, until the end of the game;
 //   search  the Expert search (`--sims` per decision, in one tree) until the end of the night, then the Bot;
@@ -20,7 +20,9 @@ const ONLY = opt('only', null)?.split('|'), TIME = +opt('time', 3600), ROWS = op
 const src = f => pathToFileURL(path.resolve(process.env.SRC ?? new URL('../../src', import.meta.url).pathname, f)).href;
 const { Game, mulberry32 } = await import(src('engine.js'));
 const { Bot, withoutBlocked } = await import(src('bot.js'));
-const { determinize, search, bestOf, searchTier, optionKey, VALUE_MODEL } = await import(src('expert.js'));
+const { determinize, search, bestOf, searchTier, searchable, optionKey, VALUE_MODEL: CURRENT_MODEL } = await import(src('expert.js'));
+// --model <file.json>: search with another value model (from tools/expert/value-fit.mjs)
+const VALUE_MODEL = opt('model', null) ? JSON.parse(fs.readFileSync(opt('model'), 'utf8')) : CURRENT_MODEL;
 const { LIEU_ACTIONS } = await import(src('effects.js'));
 if (args.includes('--old-puzzle')) LIEU_ACTIONS.CRANE[1].can = (g, pid) => g.ownKicks(pid).every(k => !k.markers.length); // see probe.mjs
 
@@ -47,12 +49,20 @@ try {
   let i = 0;
   await game({ ask: async (g, pid, req) => {
     if (i < at) return past[i++];
-    const r = withoutBlocked(req), groups = new Map();
-    for (const o of r.options) { const k = optionKey(g, pid, r, o); if (!groups.has(k)) groups.set(k, { id: o.id, label: o.label }); }
+    // Same question as the Expert: an entry into the Arena (several Persos) is a choice among the best sets.
+    // `answer` is what the game receives (the uids of a set), `id` only names the option.
+    const bot = new Bot(), raw = await bot.ask(g, pid, req);
+    const { r, heur: h, answer } = searchable(bot, g, pid, withoutBlocked(req), raw), groups = new Map();
+    for (const o of r.options) { const k = optionKey(g, pid, r, o); if (!groups.has(k)) groups.set(k, { id: o.id, label: o.label, answer: answer(o.id) }); }
     options = [...groups.values()];
     actor = pid; night = g.s.night;
-    const h = await new Bot().ask(g, pid, req);
-    options.heur = options.find(o => o.id === h) ?? options.find(o => o.label === r.options.find(x => x.id === h).label);
+    // The recorded answer may lie outside the heuristic's best sets: compare it too
+    const key = a => JSON.stringify([].concat(a).map(String).sort()), rec = rep.answers[at];
+    if (rec != null && !options.some(o => key(o.answer) === key(rec))) {
+      const label = [].concat(rec).map(id => req.options.find(o => String(o.id) === String(id))?.label ?? id).join(' + ');
+      options.push({ id: 'recorded', label: `${label} (recorded)`, answer: rec });
+    }
+    options.heur = options.find(o => o.id === h) ?? options.find(o => key(o.answer) === key(raw));
     throw new Reached();
   } }).run();
 } catch (e) { if (!(e instanceof Reached)) throw e; }
@@ -73,19 +83,19 @@ async function play(answers, { stop = false, piles = null } = {}) {
     }
     if (stop && g.s.night > night) throw new NightOver([...g.s.answers]);
     // Same options as the Expert: the search would otherwise also take root at a later, unsearched decision
-    const h = await bot.ask(g, pid, req), tier = searchTier(bot.withoutWasted(g, pid, withoutBlocked(req), h));
-    if (!stop || !tier) return h;
+    const raw = await bot.ask(g, pid, req), { r: q, heur: h, answer } = searchable(bot, g, pid, req, raw);
+    if (!stop || !searchTier(q)) return raw;
     const r = await search({ cfg: rep.config, answers: [...g.s.answers], pid, kind: req.kind, budgetMs: 1e9, maxSims: SIMS, knowList: KNOW, model: VALUE_MODEL, horizon: 1, seed: world + 17 });
     if (r.error) throw new Error(r.error);
-    return bestOf(r.stats, h);
+    return answer(bestOf(r.stats, h));
   } };
   const g = game(agent);
   const r = await g.run();
   return { win: r.winner === actor ? 1 : r.winner === 1 - actor ? 0 : 0.5, fame: r.scores[actor] - r.scores[1 - actor] };
 }
 
-async function outcome(id) {
-  let answers = [...past, id];
+async function outcome(o) {
+  let answers = [...past, o.answer];
   if (POLICY === 'search') {
     try { return await play(answers, { stop: true }); }
     catch (e) { if (!(e instanceof NightOver)) throw e; answers = e.answers; }
@@ -100,7 +110,7 @@ const rows = [], t0 = Date.now();
 for (let n = FROM; n < FROM + WORLDS && Date.now() - t0 < TIME * 1000; n++) {
   world = 100003 * (n + 1);
   const row = [];
-  for (const o of options) row.push(await outcome(o.id));
+  for (const o of options) row.push(await outcome(o));
   rows.push(row);
   if (ROWS) fs.writeFileSync(ROWS, JSON.stringify({ at, policy: POLICY, labels: options.map(o => o.label), heur: options.indexOf(heur), rows }));
 }
