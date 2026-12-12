@@ -33,6 +33,8 @@ Site statique pour jouer à Dreamland TCG contre des bots (Débutant heuristique
 ## Bot Expert (ISMCTS, 24/11/2026)
 Rejoue la partie jusqu'à la décision, détermine les infos cachées (decklist adverse inconnue : devinée à partir des cartes vues), puis construit un arbre d'information (UCB à comptage de disponibilité, bonus a priori du bot heuristique, rollouts heuristiques tronqués à l'horizon + `VALUE_MODEL`, coups adverses minimisés). Choix final = option la plus visitée ; les stats des workers sont fusionnées (`bestOf`) ; arrêt anticipé si > 85 % des visites (≥ 200 sims).
 
+**Pourcentages de la trace (12/12/2026)** : ils viennent de `DISPLAY_MODEL`, mieux calibré (log loss 0,486 contre 0,538, erreur de calibration 0,5 pt contre 2,3), évalué sur les mêmes rollouts ; la recherche choisit toujours avec `VALUE_MODEL`, car `DISPLAY_MODEL` ne choisit pas mieux en duel (48,0 ± 2,8 %, 400 donnes). L'option jouée peut donc afficher moins qu'une autre. Jouer le Crépuscule jusqu'au bout de la partie sans modèle n'apporte rien non plus (50,4 ± 3,1 %, 300 donnes, 1000 sims). Outils : `tools/expert/value-data.mjs`, `value-fit.mjs`, `duel-models.mjs`.
+
 Mesures sous Node (parties automatiques, decks aléatoires d'archétypes, 120 sims/décision, mêmes decks échangés côté et premier joueur) :
 - ISMCTS vs bot heuristique : 28–12 (70 % ± 14).
 - ISMCTS vs ancien Monte-Carlo à plat : 33–27 sur 60 (55 % ± 12,6), Renommée moyenne 10,2 – 11,1. Avantage faible, non significatif à ce volume.

@@ -128,7 +128,7 @@ export function optionKey(g, who, req, o) {
 }
 
 class ReachedMismatch extends Error {}
-class Truncated { constructor(v) { this.v = v; } }
+class Truncated { constructor(v, shown) { this.v = v; this.shown = shown; } }
 
 const now = () => (globalThis.performance ?? Date).now();
 
@@ -139,7 +139,7 @@ const C_UCB = 0.9, PRIOR = 0.35;
 class Node { constructor() { this.edges = new Map(); } }
 
 /** Une itération : rejoue jusqu'à la décision racine, descend dans l'arbre, étend, termine au bot, rétropropage. */
-async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, model, horizon }) {
+async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, model, displayModel, horizon }) {
   const rollout = new Bot();
   const rnd = mulberry32(worldSeed ^ 0x9e3779b9);
   let i = 0, reached = false, stopNight = Infinity, node = root, inTree = true;
@@ -152,7 +152,7 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
         if (who !== pid || req.kind !== kind) throw new ReachedMismatch();
         determinize(g, pid, mulberry32(worldSeed), knowList);
         stopNight = g.s.night + horizon;
-      } else if (g.s.night >= stopNight) throw new Truncated(predict(model, features(g, pid)));
+      } else if (g.s.night >= stopNight) { const f = features(g, pid); throw new Truncated(predict(model, f), predict(displayModel, f)); }
       const raw = await rollout.ask(g, who, req);
       if (!inTree) return raw;
       const { r, heur, answer } = searchable(rollout, g, who, req, raw);
@@ -163,7 +163,7 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
       root.groups ??= groups; // the first searched decision is the root
       for (const k of keys) {
         let e = node.edges.get(k);
-        if (!e) node.edges.set(k, (e = { n: 0, w: 0, avail: 0, next: null }));
+        if (!e) node.edges.set(k, (e = { n: 0, w: 0, shown: 0, avail: 0, next: null }));
         e.avail++;
       }
       const untried = keys.filter(k => node.edges.get(k).n === 0);
@@ -186,15 +186,15 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
     },
   };
   const g = new Game({ decks: cfg.decks, names: ['A', 'B'], agents: [agent, agent], seed: cfg.seed, first: cfg.first, mulligan: cfg.mulligan, oppCrep: cfg.oppCrep ?? true });
-  let value;
+  let value, shown;
   try {
     const res = await g.run();
     if (!reached) throw new ReachedMismatch();
-    value = res.winner === pid ? 1 : res.winner == null || res.winner < 0 ? 0.5 : 0;
+    value = shown = res.winner === pid ? 1 : res.winner == null || res.winner < 0 ? 0.5 : 0;
   } catch (e) {
-    if (e instanceof Truncated) value = e.v; else throw e;
+    if (e instanceof Truncated) ({ v: value, shown } = e); else throw e;
   }
-  for (const e of path) { e.n++; e.w += value; }
+  for (const e of path) { e.n++; e.w += value; e.shown += shown; }
 }
 
 /**
@@ -202,11 +202,11 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
  * d'itérations. Renvoie { stats: [{ id, ids, n, w }], sims } — n = visites de l'option à la racine (`ids` : ses copies) ;
  * fusionnable entre plusieurs workers (chacun construit son arbre).
  */
-export async function search({ cfg, answers, pid, kind, budgetMs, maxSims = Infinity, knowList, seed = 1, model = null, horizon = 1 }) {
+export async function search({ cfg, answers, pid, kind, budgetMs, maxSims = Infinity, knowList, seed = 1, model = null, displayModel = DISPLAY_MODEL, horizon = 1 }) {
   const root = new Node(), rand = mulberry32(seed), t0 = now();
   let sims = 0;
   while (now() - t0 < budgetMs && sims < maxSims) {
-    try { await iterate({ cfg, answers, pid, kind, root, worldSeed: Math.floor(rand() * 2 ** 31), knowList, model, horizon }); }
+    try { await iterate({ cfg, answers, pid, kind, root, worldSeed: Math.floor(rand() * 2 ** 31), knowList, model, displayModel, horizon }); }
     catch (e) { if (e instanceof ReachedMismatch) return { stats: [], sims, error: 'replay' }; throw e; }
     sims++;
     // Une option nettement devant, avec assez de visites : inutile d'insister
@@ -214,13 +214,13 @@ export async function search({ cfg, answers, pid, kind, budgetMs, maxSims = Infi
       if (Math.max(...[...root.edges.values()].map(e => e.n)) > 0.85 * sims) break;
     }
   }
-  return { stats: [...root.groups ?? []].map(([k, ids]) => { const e = root.edges.get(k); return { id: ids[0], ids, n: e.n, w: e.w }; }), sims };
+  return { stats: [...root.groups ?? []].map(([k, ids]) => { const e = root.edges.get(k); return { id: ids[0], ids, n: e.n, w: e.w, shown: e.shown }; }), sims };
 }
 
-/** Statistics of all the workers, one entry per root option. */
+/** Statistics of all the workers, one entry per root option (`shown`: the value of DISPLAY_MODEL, for the trace). */
 function mergeStats(stats) {
   const merged = new Map();
-  for (const s of stats) { const m = merged.get(s.id) ?? { id: s.id, ids: s.ids, n: 0, w: 0 }; m.n += s.n; m.w += s.w; merged.set(s.id, m); }
+  for (const s of stats) { const m = merged.get(s.id) ?? { id: s.id, ids: s.ids, n: 0, w: 0, shown: 0 }; m.n += s.n; m.w += s.w; m.shown += s.shown ?? s.w; merged.set(s.id, m); }
   return [...merged.values()].filter(s => s.n > 0);
 }
 
@@ -260,7 +260,7 @@ export class ExpertBot extends Bot {
       const lab = id => r.options.find(o => o.id === id)?.label ?? id;
       if (g.traceOn) {
         const list = mergeStats(stats).sort((a, b) => b.n - a.n);
-        this.note(g, `Expert ${tier}, ${list.reduce((a, s) => a + s.n, 0)} sims : ${list.map(s => `${lab(s.id)} n${s.n} ${(100 * s.w / s.n).toFixed(1)} %`).join(' | ')}`);
+        this.note(g, `Expert ${tier}, ${list.reduce((a, s) => a + s.n, 0)} sims : ${list.map(s => `${lab(s.id)} n${s.n} ${(100 * s.shown / s.n).toFixed(1)} %`).join(' | ')}`);
       }
       if (pick !== heuristic) this.note(g, `Expert ${tier} : ${[].concat(pick).map(lab).join(' + ')} au lieu de ${[].concat(heuristic).map(lab).join(' + ')}`);
       return answer(pick);
@@ -306,3 +306,12 @@ export function predict(model, f) {
 
 /** Régression logistique entraînée sur 120 000 positions de parties bot contre bot (10 decks). */
 export const VALUE_MODEL = {"w":[-0.0,-0.0,0.15288,1.33489,-0.16293,0.15288,0.39117,0.4038,0.54139,0.20353,0.21239,-0.11725,0.12538,0.06726,0.0,0.0591,0.72417,0.04502,0.01883,-0.12237,0.05233,0.01591,0.08341,0.1526,0.1871,0.37709,0.14054,0.15826,-0.09978,0.09808,0.05068,0.0,0.02699,0.40701,0.03351,0.01342,-0.0508,0.03591,0.00669,-0.08341,-0.1526,-0.1871,-0.37709,-0.14054,-0.15826,0.09978,-0.09808,-0.05068,0.0,-0.02699,-0.40701,-0.03351,-0.01342,0.0508,-0.03591,-0.00669],"mu":[0.0,0.66667,0.0,0.0,0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,5.21266,4.71739,2.48915,8.83371,3.6727,0.16152,5.38457,4.5438,6.14717,0.0,14.92612,5.73054,1.17649,1.82382,1.94412,0.14183,7.86548,5.21266,4.71739,2.48915,8.83371,3.6727,0.16152,5.38457,4.5438,6.14717,0.0,14.92612,5.73054,1.17649,1.82382,1.94412,0.14183,7.86548],"sd":[1.0,0.2357,4.79157,4.18456,0.5,4.79157,3.0207,1.55836,5.04537,1.98427,0.66736,3.78617,3.40555,5.60873,1.0,5.54336,4.77048,0.92056,1.69388,0.83591,0.77403,5.30373,4.39115,3.87171,1.68166,3.62182,1.43683,0.44781,2.22441,2.17679,3.72192,1.0,6.06871,4.24392,0.61839,1.18877,1.00677,0.56398,6.31059,4.39115,3.87171,1.68166,3.62182,1.43683,0.44781,2.22441,2.17679,3.72192,1.0,6.06871,4.24392,0.61839,1.18877,1.00677,0.56398,6.31059]};
+
+/**
+ * Model of the percentages shown in the trace only: the search still chooses with VALUE_MODEL.
+ * Logistic regression with each feature also times night/6 (`modelInput`), fitted by tools/expert/value-fit.mjs on 720 000
+ * positions of heuristic games (tools/expert/value-data.mjs: the 10 reference decks, Toro Asmodheus, fantasy star controle).
+ * On 120 000 test positions: log loss 0.486 against 0.538 for VALUE_MODEL, calibration error 0.5 pt against 2.3.
+ * In duel it does not choose better (48.0 ± 2.8 % against VALUE_MODEL, 400 deals): it is not used to choose.
+ */
+export const DISPLAY_MODEL = {"w":[0,0.06286,1.48057,-2.21903,0.1293,1.48057,1.7868,0.27423,1.80691,-0.026,0.51891,1.52051,-0.02568,-0.03636,0,3.8225,2.31762,-0.08301,0.7414,-0.04055,0.08661,2.61844,0.76894,0.83379,0.13954,1.21887,-0.01813,0.38278,1.29328,-0.02079,-0.02782,0,1.76262,1.29286,-0.05879,0.50902,-0.01564,0.06025,1.11755,-0.76893,-0.83431,-0.13956,-1.21924,0.01811,-0.38291,-1.2946,0.02083,0.02781,0,-1.76596,-1.29343,0.05881,-0.50978,0.01564,-0.06025,-1.12106,-2.21903,5.60325,-0.22272,-2.21903,-1.67277,0.19156,-1.31112,0.09799,-0.27932,-0.41136,0.308,0.06814,0,-0.16581,-1.30966,0.09881,0.02125,0.03828,-0.09615,0.99977,-1.00846,-0.71027,0.0834,-0.80609,0.05468,-0.20327,-0.34064,0.25585,0.05748,0,-0.11751,-0.93087,0.06135,0.01336,0.01039,-0.06642,0.41671,1.00843,0.71101,-0.08332,0.80653,-0.05463,0.20345,0.34254,-0.25594,-0.05746,0,0.12085,0.9314,-0.06137,-0.01212,-0.01039,0.06642,-0.41065],"mu":[0,0.66667,0,0,0.5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5.65378,4.66502,2.28935,8.57553,3.92929,0.17078,5.38553,4.6174,6.45167,0,14.69566,5.90776,1.13738,1.78453,2.0113,0.08981,8.30078,5.65378,4.66502,2.28935,8.57553,3.92929,0.17078,5.38553,4.6174,6.45167,0,14.69566,5.90776,1.13738,1.78453,2.0113,0.08981,8.30078,0,0,0.33333,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4.63518,3.84805,1.79183,5.50017,2.59693,0.12726,3.41125,2.89409,3.94493,0,8.65136,3.32697,0.76327,1.28607,1.51819,0.07347,6.76232,4.63518,3.84805,1.79183,5.50017,2.59693,0.12726,3.41125,2.89409,3.94493,0,8.65136,3.32697,0.76327,1.28607,1.51819,0.07347,6.76232],"sd":[1,0.2357,4.90421,4.30777,0.5,4.90421,3.68266,1.69143,4.49409,1.90598,0.77868,3.84375,3.54933,5.88372,1,5.78425,4.75549,0.95701,1.68548,0.75758,0.63936,5.58484,4.7215,3.94473,1.66191,3.33062,1.36722,0.52771,2.2584,2.1896,3.84628,1,6.26605,4.26147,0.67553,1.22655,0.98231,0.45954,6.53245,4.7215,3.94473,1.66191,3.33062,1.36722,0.52771,2.2584,2.1896,3.84628,1,6.26605,4.26147,0.67553,1.22655,0.98231,0.45954,6.53245,4.30777,3.98796,0.37268,4.30777,3.39474,1.4706,3.27479,1.48012,0.65395,3.11522,2.84642,4.53242,1,5.19449,3.67326,0.70365,1.38392,0.5402,0.57243,5.39505,4.73949,3.99545,1.68967,2.66251,1.3268,0.44911,1.87575,1.71299,2.6869,1,3.61336,2.58325,0.56658,1.15428,0.99524,0.41432,6.51936,4.73949,3.99545,1.68967,2.66251,1.3268,0.44911,1.87575,1.71299,2.6869,1,3.61336,2.58325,0.56658,1.15428,0.99524,0.41432,6.51936],"expand":"night"};
