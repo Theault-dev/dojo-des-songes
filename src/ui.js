@@ -1288,8 +1288,6 @@ class UI {
       if (sd?.gerikoFirstTwo && sd.kicks.indexOf(c) < 2) add('good', 'Inciblable · Gériko', 'Inciblable', "Dragon loyal (Gériko) : les deux premiers Kicks posés sont inciblables pendant ce combat.");
       else if (geriko3) add('good', 'Inciblable · Gériko', 'Inciblable', "Dragon en chasse (Gériko) : le combattant et ses Kicks sont inciblables pendant ce combat.");
       if (c.id === 'SAUVE' && c.armed && g.kickActive(c)) add('info', 'Prêt à contrer', 'Prêt', "Sauvé de justesse : si l'adversaire inflige un dégât, le combattant se retourne face cachée pour le contrer.");
-    } else if (d.type === 'S' && c.byEffectNight != null && c.byEffectNight === g.s.night) {
-      add('info', 'Inactif cette nuit', 'Inactif', "Posé par un effet : sa capacité ne peut pas s'activer cette nuit.");
     }
     if (warn) add('n', `Requiert ${d.kw.filter(k => k !== 'BASE').map(k => k.toLowerCase()).join('/')}`);
     // Les effets d'abord, le neutre ensuite (sur téléphone, seuls les deux premiers effets restent affichés)

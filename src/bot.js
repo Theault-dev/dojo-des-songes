@@ -896,7 +896,7 @@ export class Bot {
   /** Sacha, si Malice peut la faire combattre et qu'un Angélito visible pourra s'activer ensuite. */
   maliceSacha(g, pid) {
     if (g.fighter(pid)?.id === 'SACHA') return null;
-    const ang = g.visibleSupports(pid).some(c => c.id === 'ANGELITO' && g.supportReady(c) && c.byEffectNight !== g.s.night);
+    const ang = g.visibleSupports(pid).some(c => c.id === 'ANGELITO' && g.supportReady(c));
     return ang ? maliceCands(g, pid).find(c => c.id === 'SACHA') ?? null : null;
   }
   window_finCombat(g, pid, req) {

@@ -707,7 +707,6 @@ export function actionsFor(g, pid, win) {
   for (const c of g.visibleSupports(pid)) {
     const spec = SUPPORT_ACTIONS[c.id];
     if (!spec || !inWin(spec) || seen.has(c.id) || !onceOk(spec, c) || !g.supportReady(c)) continue;
-    if (c.byEffectNight === g.s.night) continue; // posé par un effet : inactivable cette nuit
     if (win === 'crepuscule' && g.s.active !== pid && !spec.anyCrep) continue;
     if (spec.can && !spec.can(g, pid, c)) continue;
     seen.add(c.id);
@@ -721,7 +720,7 @@ export function actionsFor(g, pid, win) {
       run: async () => {
         g.log(`${g.pname(pid)} révèle ${g.label(hidden)}.`, pid);
         if (g.def(hidden).type === 'K') await g.poseKick(pid, hidden, { reveal: true });
-        else await g.poseSupport(pid, hidden, { byEffect: true });
+        else await g.poseSupport(pid, hidden);
       },
     });
   // Lieu : une capacité par nuit, chacune une fois par partie
@@ -1332,8 +1331,7 @@ export const DAMAGES = {
     extra: async (g, w) => {
       const a = g.p(w).songe.find(c => c.id === 'ANGELITO');
       if (!a) return;
-      // Soutien posé par un effet : inactivable cette nuit
-      if (await yesNo(g, w, 'sachaAngelito', 'Chercher Angélito et le poser ?')) { await g.poseSupport(w, a, { byEffect: true }); g.shuffle(g.p(w).songe); }
+      if (await yesNo(g, w, 'sachaAngelito', 'Chercher Angélito et le poser ?')) { await g.poseSupport(w, a); g.shuffle(g.p(w).songe); }
     } },
   ARKA: {
     onTarget: (g, w, t) => g.exile(t, w),

@@ -263,7 +263,7 @@ export class Game {
     }
   }
 
-  reset(card) { card.faceDown = false; card.markers = []; card.tmp = {}; delete card.byEffectNight; }
+  reset(card) { card.faceDown = false; card.markers = []; card.tmp = {}; }
 
   put(card, zone, { bottom = false } = {}) {
     // Remplacé par un Perso du même nom (R40), le Perso ne quitte pas vraiment l'Arène : pas de L'art de la destruction
@@ -962,8 +962,8 @@ export class Game {
   /** Tout Soutien peut être posé : il recouvre une pile si les deux zones sont prises. */
   canPoseSupport() { return true; }
 
-  /** `byEffect` : posé par un effet (Angélito via Sacha, carte révélée par Dolche) : inactivable cette nuit. */
-  async poseSupport(pid, c, { byEffect = false } = {}) {
+  /** Pose un Soutien (action Soutenir ou effet : Angélito via Sacha, carte révélée par Dolche). Posé par un effet, il s'active comme les autres. */
+  async poseSupport(pid, c) {
     const p = this.p(pid);
     const piles = Array.from({ length: SUPPORT_SLOTS }, (_, i) => p.supports.filter(x => x.slot === i));
     const top = i => piles[i][piles[i].length - 1];
@@ -979,7 +979,6 @@ export class Game {
     const covered = piles[slot].length ? top(slot) : null;
     this.put(c, 'supports');
     c.slot = slot;
-    if (byEffect) c.byEffectNight = this.s.night;
     if (same) { this.log(`${p.name} empile ${this.label(c)} (pile de ${piles[slot].length + 1}).`, pid); return; }
     this.log(covered ? `${p.name} pose ${this.label(c)} par-dessus ${this.label(covered)} (recouvert).` : `${p.name} pose le Soutien ${this.label(c)}.`, pid);
     await FX.onSupportPosed(this, pid, c);
