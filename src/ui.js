@@ -218,7 +218,7 @@ class UI {
     $('#app').innerHTML = `
       <section class="setup">
         <header class="setup-head">
-          <p class="eyebrow">Fracture des Songes · règles simplifiées v1.1</p>
+          <p class="eyebrow">Fracture des Songes · règles simplifiées v1.1${typeof BUILD_VERSION === 'string' ? ` <span class="build-version" title="Version du site (nombre de commits)">${esc(BUILD_VERSION)}</span>` : ''}</p>
           <h1>Dojo des Songes</h1>
           <p class="lede">Construisez vos decks avec les 178 cartes du set, puis affrontez le bot d'entraînement sur six nuits.</p>
         </header>

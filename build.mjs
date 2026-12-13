@@ -1,6 +1,7 @@
 // Assemble les modules en une seule page autonome : dist/index.html (site public), dist-artifact.html (claude.ai)
 // Chaque module devient une IIFE qui renvoie ses exports ; les imports deviennent des déstructurations.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 const ORDER = ['official', 'data', 'effects', 'engine', 'bot', 'expert', 'fx', 'deckio', 'store', 'art', 'netplay', 'ui', 'mobile'];
 const modVar = name => `MOD_${name}`;
@@ -22,7 +23,10 @@ onmessage = async e => {
   try { const r = await MOD_expert.search(job); postMessage({ id, stats: r.stats, sims: r.sims }); }
   catch (err) { postMessage({ id, stats: [], error: String(err) }); }
 };`;
-const bundle = `const WORKER_SRC = ${JSON.stringify(WORKER).replace(/</g, '\\u003c')};\n\n` + ORDER.map(wrap).join('\n\n');
+// Version affichée sur l'accueil : le nombre de commits de la branche (v122 = 122 commits). Le workflow récupère tout l'historique.
+let version = 'dev';
+try { version = `v${execFileSync('git', ['rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim()}`; } catch { /* hors dépôt git */ }
+const bundle = `const BUILD_VERSION = ${JSON.stringify(version)};\nconst WORKER_SRC = ${JSON.stringify(WORKER).replace(/</g, '\\u003c')};\n\n` + ORDER.map(wrap).join('\n\n');
 // Tapis : assets/mat.webp s'il existe, sinon un aplat (MAT_COLOR=#rrggbb pour changer la couleur)
 const matFile = new URL('./assets/mat.webp', import.meta.url);
 const mat = existsSync(matFile)
@@ -37,7 +41,7 @@ const SKELETON = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><me
   + '<style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0}img{max-width:100%}[hidden]:not([hidden="until-found" i]){display:none!important}</style></head><body>\n';
 writeFileSync(new URL('./dist/index.html', import.meta.url), `${SKELETON}${html}\n</body></html>\n`);
 writeFileSync(new URL('./dist-artifact.html', import.meta.url), html);
-console.log(`dist/index.html : ${(html.length / 1024).toFixed(1)} Ko${existsSync(matFile) ? '' : ' (tapis : aplat, assets/mat.webp absent)'}`);
+console.log(`dist/index.html (${version}) : ${(html.length / 1024).toFixed(1)} Ko${existsSync(matFile) ? '' : ' (tapis : aplat, assets/mat.webp absent)'}`);
 
 // Pages légales statiques, servies telles quelles par nginx (/conditions, /confidentialite).
 // Textes « à venir » tant que le jeu en ligne (server/pages.mjs) n'est pas sur cette branche.
