@@ -343,12 +343,12 @@ export const PERSO_ACTIONS = {
       if (t) { t.tmp.lockFaceDown = true; g.log(`${g.label(t)} ne se relèvera pas au prochain Crépuscule adverse.`, pid); }
     }) },
   FANBOY: { window: 'crepuscule', once: 'night',
-    blocked: (g, pid) => (g.targetCandidates(pid).length ? null : 'aucune cible adverse'),
+    blocked: (g, pid) => (fanboyCands(g, pid).length ? null : 'aucune cible adverse'),
     run: async (g, pid, c) => g.activate(pid, c, 'La corde autour du cou', async () => {
-      const t = await g.target(pid, g.visibleArena(opp(pid)), 'Perso adverse à surveiller');
+      const t = await g.target(pid, fanboyCands(g, pid), 'Perso adverse à surveiller');
       if (t) {
-        // Le verrou tient tant que ce Fan Boy reste visible et que la cible ne quitte pas l'Arène (put() vide leurs tmp), jusqu'à la fin de la nuit (NIGHT_TMP)
-        t.tmp.fanboyBy = pid;
+        // Le verrou tient tant que ce Fan Boy reste visible, jusqu'à la fin de la nuit (NIGHT_TMP) ; il suit la cible
+        // d'une zone à l'autre (Réserve → Arène). Entrer dans l'Arène n'est pas un renvoi : la cible le peut toujours.
         c.tmp.fanboyWatch = [...(c.tmp.fanboyWatch ?? []), t.uid];
         g.log(`${g.label(t)} ne peut plus se renvoyer, s’exiler ni se retourner par sa capacité.`, pid);
       }
@@ -549,6 +549,11 @@ export const SUPPORT_ACTIONS = {
       });
     } },
 };
+
+/** Fan Boy cible un Perso adverse visible de l'Arène ou de la Réserve. */
+function fanboyCands(g, pid) {
+  return [...g.visibleArena(opp(pid)), ...g.p(opp(pid)).reserve.filter(x => !x.faceDown)].filter(x => !g.isInciblable(x, pid));
+}
 
 function maliceCands(g, pid) {
   const of = g.fighter(opp(pid));

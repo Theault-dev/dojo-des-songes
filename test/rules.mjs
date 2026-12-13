@@ -263,6 +263,29 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   assert.ok(!t.fanboyLocked(locki), 'Fan Boy revenu dans l’Arène : l’ancien verrou ne revient pas');
 }
 
+// Fan Boy cible aussi un Perso de la Réserve ; ce Perso peut toujours entrer dans l'Arène, et le verrou le suit
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const card = (pid, id, uid, zone) => { const c = { uid, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} }; t.p(pid)[zone].push(c); return c; };
+  const [fb, sacha] = [card(0, 'FANBOY', 970, 'arena'), card(1, 'SACHA', 971, 'reserve')];
+  card(1, 'LOCKI', 972, 'arena');
+  let offered = [];
+  const ag = { ask: async (g, pid, req) => { if (req.kind === 'target') { offered = req.options.map(o => o.card?.uid); return sacha.uid; } return req.options.at(-1).id; } };
+  t.agents = [ag, ag];
+  assert.equal(PERSO_ACTIONS.FANBOY.blocked(t, 0), null, 'un Perso adverse dans la Réserve suffit');
+  await PERSO_ACTIONS.FANBOY.run(t, 0, fb);
+  assert.ok(offered.includes(sacha.uid), 'Sacha (Réserve) est proposé');
+  assert.ok(t.fanboyLocked(sacha), 'Sacha est surveillé dans la Réserve');
+  t.s.night = 3;
+  await t.enterArena(1, [sacha]);
+  assert.equal(sacha.zone, 'arena', 'il entre quand même dans l’Arène');
+  assert.ok(t.fanboyLocked(sacha), 'le verrou le suit dans l’Arène');
+  t.toReserve(sacha, 0);
+  assert.ok(t.fanboyLocked(sacha), 'et de nouveau dans la Réserve');
+  await t.endOfNight();
+  assert.ok(!t.fanboyLocked(sacha), 'fin de la nuit : le verrou tombe');
+}
+
 // Deux Soutiens du même nom ne s'activent pas pendant une même nuit (un même Soutien peut se réactiver si son texte le permet)
 for (const id of ['MUR_FORCE', 'BATTE']) {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Game, mulberry32, reportConfig } from '../src/engine.js';
 import { Bot } from '../src/bot.js';
-import { LIEU_ACTIONS } from '../src/effects.js';
+import { LIEU_ACTIONS, PERSO_ACTIONS } from '../src/effects.js';
 import { ExpertBot, determinize, search, searchTier, searchable, bestOf, optionKey, VALUE_MODEL } from '../src/expert.js';
 import { CARDS, DECK_RULES } from '../src/data.js';
 
@@ -15,6 +15,8 @@ const REPORTS = { P1: load(708723035), P2: load(613853960), P3: load(807370304),
 const OLD_PUZZLE = new Set(['P1', 'P2', 'P3']);
 /** Reports recorded while Étalé en un coup compared the posed Kicks to the Kick limit (Isaak raised it), not to the Aura. */
 const OLD_ETALE = new Set(['P1', 'P2']);
+/** Reports recorded while Fan Boy targeted the Arena only, and his lock fell when the target left it. */
+const OLD_FANBOY = new Set(['P2']);
 const BOT = 1; // seat of the bot in every report
 
 /**
@@ -43,13 +45,27 @@ async function replay(name, probes) {
     const sd = this.s.combat?.sides[k.owner];
     return sd && sd.realPosed < sd.max ? 3 : 0;
   };
+  const fanboy = { ...PERSO_ACTIONS.FANBOY }, fanboyLocked = Game.prototype.fanboyLocked;
+  if (OLD_FANBOY.has(name)) {
+    const cands = (g, pid) => g.visibleArena(1 - pid).filter(x => !g.isInciblable(x, pid));
+    PERSO_ACTIONS.FANBOY.blocked = (g, pid) => (g.targetCandidates(pid).length ? null : 'aucune cible adverse');
+    PERSO_ACTIONS.FANBOY.run = async (g, pid, c) => g.activate(pid, c, 'La corde autour du cou', async () => {
+      const t = await g.target(pid, cands(g, pid), 'Perso adverse à surveiller');
+      if (t) {
+        t.tmp.fanboyBy = pid;
+        c.tmp.fanboyWatch = [...(c.tmp.fanboyWatch ?? []), t.uid];
+        g.log(`${g.label(t)} ne peut plus se renvoyer, s’exiler ni se retourner par sa capacité.`, pid);
+      }
+    });
+    Game.prototype.fanboyLocked = function (card) { return card.tmp.fanboyBy != null && fanboyLocked.call(this, card); };
+  }
   try {
     const g = new Game({ ...reportConfig(rep), names: ['Joueur', 'Bot'], agents: [agent, agent] });
     await g.run();
     assert.deepEqual(g.s.result, rep.result, `${name}: replay diverged`);
     assert.deepEqual(g.s.log.map(l => `N${l.night} ${l.text}`), rep.log, `${name}: replay log diverged`);
     assert.deepEqual([...done].sort(), Object.keys(probes).sort(), `${name}: some probes did not run`);
-  } finally { spec.can = can; Game.prototype.liveMarker = liveMarker; }
+  } finally { spec.can = can; Game.prototype.liveMarker = liveMarker; Object.assign(PERSO_ACTIONS.FANBOY, fanboy); Game.prototype.fanboyLocked = fanboyLocked; }
 }
 
 const labelOf = (req, id) => req.options.find(o => o.id === id)?.label ?? id;
