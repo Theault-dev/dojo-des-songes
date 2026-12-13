@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import { comboSatisfied, NIGHTS } from './engine.js';
 import { sharesName, TEAMS } from './data.js';
-import { PERSO_ACTIONS, actionsFor, availableDamages, stripGain, teleportCands, unactivated } from './effects.js';
+import { PERSO_ACTIONS, actionsFor, availableDamages, maliceCands, stripGain, teleportCands, unactivated } from './effects.js';
 
 const SUPPORT_PRIORITY = {
   FOUTEURS: 9, ART_DESTRUCTION: 8, SURVIVRE: 8, DANSE_KILL: 7, INDOMPTABLES: 8, FIESTA: 6, IMPERIAL_VEGA: 4,
@@ -877,6 +877,8 @@ export class Bot {
     const ang = req.options.find(o => o.card?.id === 'ANGELITO');
     if (ang) return ang.id;
     const mal = req.options.find(o => o.card?.id === 'MALICE');
+    // Combo du deck Sacha / Dolche : Malice fait combattre Sacha, puis Angélito lui fait choisir un adversaire plus faible
+    if (mal && this.maliceSacha(g, pid)) return mal.id;
     if (mal) {
       const of = g.fighter(1 - pid), cur = g.fighter(pid);
       const cands = g.visibleArena(pid).filter(x => x !== cur && g.aura(x) > g.aura(cur));
@@ -885,7 +887,18 @@ export class Bot {
     }
     return 'pass';
   }
-  malice(g, pid, req) { const of = g.fighter(1 - pid); return maxBy(req.options, o => this.estimatePower(g, pid, o.card, of)).id; }
+  malice(g, pid, req) {
+    const sacha = this.maliceSacha(g, pid);
+    if (sacha) return req.options.find(o => o.card === sacha)?.id ?? sacha.uid;
+    const of = g.fighter(1 - pid);
+    return maxBy(req.options, o => this.estimatePower(g, pid, o.card, of)).id;
+  }
+  /** Sacha, si Malice peut la faire combattre et qu'un Angélito visible pourra s'activer ensuite. */
+  maliceSacha(g, pid) {
+    if (g.fighter(pid)?.id === 'SACHA') return null;
+    const ang = g.visibleSupports(pid).some(c => c.id === 'ANGELITO' && g.supportReady(c) && c.byEffectNight !== g.s.night);
+    return ang ? maliceCands(g, pid).find(c => c.id === 'SACHA') ?? null : null;
+  }
   window_finCombat(g, pid, req) {
     const p = g.p(pid);
     const mur = req.options.find(o => o.card?.id === 'MUR_FORCE');
@@ -1048,9 +1061,10 @@ export class Bot {
         if (useful.length) return maxBy(useful, o => val(o.card)).id;
       }
       if (req.title.startsWith('Nouveau combattant')) {
-        const cur = g.fighter(1 - pid);
-        const better = theirs.filter(o => g.aura(o.card) > g.aura(cur));
-        return better.length ? maxBy(better, o => g.aura(o.card)).id : 'none';
+        // Angélito : Sacha choisit l'adversaire le plus faible, pour gagner le combat (sa victoire le renvoie sous le Groupe)
+        const cur = g.fighter(1 - pid), me = g.fighter(pid);
+        const weaker = theirs.filter(o => g.aura(o.card) < g.aura(cur));
+        return weaker.length ? maxBy(weaker, o => -g.aura(o.card) - 0.01 * this.estimatePower(g, 1 - pid, o.card, me)).id : 'none';
       }
       return maxBy(theirs, o => val(o.card)).id;
     }

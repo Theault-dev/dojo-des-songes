@@ -540,6 +540,28 @@ TESTS['C3: Fan Boy watches a Perso whose ability he blocks, and is kept for late
   assert.ok(!(await kept(g, 0, crep)).some(o => o.card), 'no thinking wasted on it');
 };
 
+// ── C3b: Sacha / Dolche ──────────────────────────────────────
+TESTS['C3b: Malice brings Sacha in when Angélito follows, and Angélito picks the weakest opponent'] = async () => {
+  const { g, add } = board(4);
+  g.agents = [];
+  const [dolche, sacha] = add(0, 'arena', 'DOLCHE', 'SACHA'), [toro, neil] = add(1, 'arena', 'TORO', 'NEIL1');
+  const [malice] = add(0, 'supports', 'MALICE'), [ang] = add(0, 'supports', 'ANGELITO');
+  ang.slot = 1;
+  const side = (pid, f) => ({ pid, fighter: f.uid, max: g.aura(f), turns: 0, realPosed: 0, kicks: [], effects: [] });
+  g.s.combat = { attacker: 1, sides: { 0: side(0, dolche), 1: side(1, toro) }, restrict: {}, usedCombat: new Set() };
+  const start = () => new Bot().ask(g, 0, { kind: 'window:combatStart', title: '', min: 1, max: 1, options: [
+    { id: 'act:0', label: 'Malice', card: malice, action: true }, { id: 'pass', label: 'Continuer' }] });
+  assert.equal(await start(), 'act:0', 'Malice, with Angélito ready');
+  const pick = { kind: 'malice', title: 'Votre nouveau combattant', min: 1, max: 1, options: [sacha].map(c => ({ id: c.uid, label: c.id, card: c })) };
+  assert.equal(await new Bot().ask(g, 0, pick), sacha.uid);
+  g.s.combat.sides[0].fighter = sacha.uid;
+  const target = { kind: 'target', title: 'Nouveau combattant adverse (optionnel)', min: 0, max: 1, options: [neil].map(c => ({ id: c.uid, label: c.id, card: c })) };
+  assert.equal(await new Bot().ask(g, 0, target), neil.uid, 'Neil (Aura 1) rather than Toro (Aura 3)');
+  g.s.combat.sides[0].fighter = dolche.uid;
+  g.p(0).supports = [malice];
+  assert.notEqual(await start(), 'act:0', 'without Angélito, no swap for a weaker Sacha');
+};
+
 // ── C4: Isaak's Téléportation at Crépuscule ──────────────────
 TESTS['C4: Isaak teleports only for a positive net gain'] = async () => {
   const { g, add } = board(4);

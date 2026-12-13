@@ -555,7 +555,7 @@ function fanboyCands(g, pid) {
   return [...g.visibleArena(opp(pid)), ...g.p(opp(pid)).reserve.filter(x => !x.faceDown)].filter(x => !g.isInciblable(x, pid));
 }
 
-function maliceCands(g, pid) {
+export function maliceCands(g, pid) {
   const of = g.fighter(opp(pid));
   const max = of ? g.aura(of) : 0;
   if (g.selfLocked(g.fighter(pid))) return [];
