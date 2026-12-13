@@ -266,7 +266,8 @@ export class Game {
   reset(card) { card.faceDown = false; card.markers = []; card.tmp = {}; delete card.byEffectNight; }
 
   put(card, zone, { bottom = false } = {}) {
-    if (card.zone === 'arena' && zone !== 'arena' && this.hasKw(card, 'ATTILA BAND'))
+    // Remplacé par un Perso du même nom (R40), le Perso ne quitte pas vraiment l'Arène : pas de L'art de la destruction
+    if (card.zone === 'arena' && zone !== 'arena' && !this.replacing && this.hasKw(card, 'ATTILA BAND'))
       this.queue.push(() => FX.onAttilaLeaves(this, card.owner, card));
     this.remove(card);
     this.reset(card);
@@ -946,7 +947,8 @@ export class Game {
       if (!c) return;
       const same = arena.filter(x => x === c || shares(x, c));
       const keep = await this.chooseCard(pid, 'keepSameName', `Nom en double : quel Perso reste dans l'Arène (${this.def(c).name}) ?`, same);
-      same.filter(x => shares(x, keep)).forEach(x => this.toReserve(x, null));
+      this.replacing = true;
+      try { same.filter(x => shares(x, keep)).forEach(x => this.toReserve(x, null)); } finally { this.replacing = false; }
     }
   }
 

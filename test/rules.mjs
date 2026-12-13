@@ -286,6 +286,26 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   assert.ok(!t.fanboyLocked(sacha), 'fin de la nuit : le verrou tombe');
 }
 
+// L'art de la destruction : un Perso remplacé par un autre du même nom (R40) ne quitte pas vraiment l'Arène
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const card = (pid, id, uid, zone) => { const c = { uid, id, owner: pid, zone, faceDown: false, markers: [], tmp: {}, ...(zone === 'supports' ? { slot: 0 } : {}) }; t.p(pid)[zone].push(c); return c; };
+  t.p(0).teams.add('ATTILA BAND');
+  card(0, 'ART_DESTRUCTION', 980, 'supports');
+  const [dj2, dj3] = [card(0, 'DJKILLA2', 981, 'arena'), card(0, 'DJKILLA3', 982, 'reserve')];
+  card(1, 'LOCKI', 983, 'arena');
+  const ag = { ask: async (g, pid, req) => (req.kind === 'keepSameName' ? dj3.uid : req.options[0].id) };
+  t.agents = [ag, ag];
+  assert.ok(t.hasKw(dj2, 'ATTILA BAND'));
+  await t.enterArena(0, [dj3]);
+  assert.equal(dj2.zone, 'reserve');
+  const art = () => t.s.log.some(l => l.text.includes("L'art de la destruction"));
+  assert.ok(!art(), 'remplacé par DJ Killa 3 : pas de déclenchement');
+  t.toReserve(dj3, 1);
+  await t.flush();
+  assert.ok(art(), 'renvoyé par l’adversaire : déclenché');
+}
+
 // Deux Soutiens du même nom ne s'activent pas pendant une même nuit (un même Soutien peut se réactiver si son texte le permet)
 for (const id of ['MUR_FORCE', 'BATTE']) {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
