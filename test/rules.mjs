@@ -286,6 +286,15 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   assert.ok(!t.fanboyLocked(sacha), 'fin de la nuit : le verrou tombe');
 }
 
+// Fan Boy redirigé par Huam sur un Perso de son propre camp : le verrou tient aussi
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const card = (pid, id, uid) => { const c = { uid, id, owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {} }; t.p(pid).arena.push(c); return c; };
+  const [fb, pauly] = [card(1, 'FANBOY', 975), card(1, 'PAULY', 976)];
+  fb.tmp.fanboyWatch = [pauly.uid];
+  assert.ok(t.fanboyLocked(pauly), 'Pauly, surveillé par le Fan Boy de son camp');
+}
+
 // L'art de la destruction : un Perso remplacé par un autre du même nom (R40) ne quitte pas vraiment l'Arène
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });

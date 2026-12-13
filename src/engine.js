@@ -427,9 +427,12 @@ export class Game {
   }
 
   /** Fan Boy : ce Perso ne peut pas activer une capacité qui le renvoie, l'exile, l'échange ou le retourne, tant que le Fan Boy qui l'a ciblé est visible, jusqu'à la fin de la nuit. */
-  /** Le verrou est porté par le Fan Boy adverse (fanboyWatch) : il suit le Perso ciblé d'une zone à l'autre (Réserve → Arène…). */
+  /**
+   * Le verrou est porté par le Fan Boy (fanboyWatch) : il suit le Perso ciblé d'une zone à l'autre (Réserve → Arène…).
+   * Fan Boy de l'un ou l'autre camp : Huam peut rediriger la cible sur un Perso du joueur de Fan Boy.
+   */
   fanboyLocked(card) {
-    return this.visibleArena(this.other(card.owner)).some(c => c.id === 'FANBOY' && c.tmp.fanboyWatch?.includes(card.uid));
+    return [0, 1].some(q => this.visibleArena(q).some(c => c.id === 'FANBOY' && c.tmp.fanboyWatch?.includes(card.uid)));
   }
 
   /**
