@@ -115,7 +115,7 @@ function cardKey(g, c) {
   if (!['arena', 'reserve', 'supports', 'kicks'].includes(c.zone)) return key;
   key += `/${c.faceDown ? 'down' : ''}/${c.markers.map(m => `${m.v}:${m.src}`).sort()}`;
   if (c.zone === 'kicks') return `${key}/${g.kickForce(c)}/${g.lastKick(c.owner) === c}/${flags(c, KICK_STATE)}`;
-  if (c.zone === 'supports') return key;
+  if (c.zone === 'supports') return `${key}/${flags(c, ['byEffectNight'])}`;
   return `${key}/${g.isFighter(c)}/${flags(c.tmp, Object.keys(c.tmp).sort())}`;
 }
 

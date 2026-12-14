@@ -315,16 +315,24 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   assert.ok(art(), 'renvoyé par l’adversaire : déclenché');
 }
 
-// Un Soutien posé par un effet (Angélito via Sacha) s'active dès la nuit où il est posé
+// Règles officielles : un Soutien posé dans l'Arène par un effet de jeu ne s'active pas durant la nuit où il a été posé
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
   const card = (pid, id, uid, zone) => { const c = { uid, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} }; t.p(pid)[zone].push(c); return c; };
   const [sacha, toro] = [card(0, 'SACHA', 990, 'arena'), card(1, 'TORO', 991, 'arena')];
-  const ang = card(0, 'ANGELITO', 992, 'songe');
+  const [ang, indo] = [card(0, 'ANGELITO', 992, 'songe'), card(0, 'INDOMPTABLES', 993, 'songe')];
   const side = (pid, f) => ({ pid, fighter: f.uid, kicks: [], max: 3, turns: 0, realPosed: 0, effects: [] });
-  t.s.combat = { attacker: 1, sides: { 0: side(0, sacha), 1: side(1, toro) }, restrict: {}, usedCombat: new Set() };
-  await t.poseSupport(0, ang);
-  assert.ok(actionsFor(t, 0, 'combatStart').some(a => a.card === ang), 'Angélito posé par un effet : activable tout de suite');
+  const fight = () => { t.s.combat = { attacker: 1, sides: { 0: side(0, sacha), 1: side(1, toro) }, restrict: {}, usedCombat: new Set() }; };
+  fight();
+  await t.poseSupport(0, ang, { byEffect: true });
+  await t.poseSupport(0, indo, { byEffect: true });
+  assert.ok(!actionsFor(t, 0, 'combatStart').some(a => a.card === ang), 'Angélito posé par un effet : inactif cette nuit');
+  assert.equal(t.readySupport(0, 'INDOMPTABLES'), null, 'déclenchement de fin de combat : inactif aussi');
+  await t.endOfNight();
+  t.s.night++; // la nuit suivante commence
+  fight();
+  assert.ok(actionsFor(t, 0, 'combatStart').some(a => a.card === ang), 'nuit suivante : Angélito s’active');
+  assert.equal(t.readySupport(0, 'INDOMPTABLES'), indo, 'nuit suivante : Puissance des Indomptables s’active');
 }
 
 // Deux Soutiens du même nom ne s'activent pas pendant une même nuit (un même Soutien peut se réactiver si son texte le permet)

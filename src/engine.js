@@ -145,8 +145,11 @@ export class Game {
   /**
    * Pendant une même nuit, deux Soutiens du même nom ne s'activent pas : le premier activé garde le nom jusqu'à la fin
    * de la nuit (il peut se réactiver si son propre texte le permet), un autre exemplaire ne le peut plus.
+   * Posé dans l'Arène par un effet de jeu (Angélito via Sacha, carte révélée par Dolche), sa capacité ne s'active pas
+   * durant la nuit où il a été posé (règles officielles).
    */
   supportReady(card) {
+    if (card.byEffectNight === this.s.night) return false;
     const tag = `Soutien|${this.def(card).name}|`;
     return ![...this.p(card.owner).nightUsed].some(k => k.startsWith(tag) && k !== tag + card.uid);
   }
@@ -263,7 +266,7 @@ export class Game {
     }
   }
 
-  reset(card) { card.faceDown = false; card.markers = []; card.tmp = {}; }
+  reset(card) { card.faceDown = false; card.markers = []; card.tmp = {}; delete card.byEffectNight; }
 
   put(card, zone, { bottom = false } = {}) {
     // Remplacé par un Perso du même nom (R40), le Perso ne quitte pas vraiment l'Arène : pas de L'art de la destruction
@@ -965,8 +968,8 @@ export class Game {
   /** Tout Soutien peut être posé : il recouvre une pile si les deux zones sont prises. */
   canPoseSupport() { return true; }
 
-  /** Pose un Soutien (action Soutenir ou effet : Angélito via Sacha, carte révélée par Dolche). Posé par un effet, il s'active comme les autres. */
-  async poseSupport(pid, c) {
+  /** `byEffect` : posé par un effet (Angélito via Sacha, carte révélée par Dolche) : inactivable cette nuit. */
+  async poseSupport(pid, c, { byEffect = false } = {}) {
     const p = this.p(pid);
     const piles = Array.from({ length: SUPPORT_SLOTS }, (_, i) => p.supports.filter(x => x.slot === i));
     const top = i => piles[i][piles[i].length - 1];
@@ -982,6 +985,7 @@ export class Game {
     const covered = piles[slot].length ? top(slot) : null;
     this.put(c, 'supports');
     c.slot = slot;
+    if (byEffect) c.byEffectNight = this.s.night;
     if (same) { this.log(`${p.name} empile ${this.label(c)} (pile de ${piles[slot].length + 1}).`, pid); return; }
     this.log(covered ? `${p.name} pose ${this.label(c)} par-dessus ${this.label(covered)} (recouvert).` : `${p.name} pose le Soutien ${this.label(c)}.`, pid);
     await FX.onSupportPosed(this, pid, c);

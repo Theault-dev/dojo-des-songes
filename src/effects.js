@@ -720,7 +720,7 @@ export function actionsFor(g, pid, win) {
       run: async () => {
         g.log(`${g.pname(pid)} révèle ${g.label(hidden)}.`, pid);
         if (g.def(hidden).type === 'K') await g.poseKick(pid, hidden, { reveal: true });
-        else await g.poseSupport(pid, hidden);
+        else await g.poseSupport(pid, hidden, { byEffect: true });
       },
     });
   // Lieu : une capacité par nuit, chacune une fois par partie
@@ -1331,7 +1331,8 @@ export const DAMAGES = {
     extra: async (g, w) => {
       const a = g.p(w).songe.find(c => c.id === 'ANGELITO');
       if (!a) return;
-      if (await yesNo(g, w, 'sachaAngelito', 'Chercher Angélito et le poser ?')) { await g.poseSupport(w, a); g.shuffle(g.p(w).songe); }
+      // Soutien posé par un effet : inactivable cette nuit
+      if (await yesNo(g, w, 'sachaAngelito', 'Chercher Angélito et le poser ?')) { await g.poseSupport(w, a, { byEffect: true }); g.shuffle(g.p(w).songe); }
     } },
   ARKA: {
     onTarget: (g, w, t) => g.exile(t, w),
