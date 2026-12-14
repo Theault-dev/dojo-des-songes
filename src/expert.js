@@ -185,7 +185,7 @@ async function iterate({ cfg, answers, pid, kind, root, worldSeed, knowList, mod
       return key === heurKey ? raw : answer(groups.get(key)[0]);
     },
   };
-  const g = new Game({ decks: cfg.decks, names: ['A', 'B'], agents: [agent, agent], seed: cfg.seed, first: cfg.first, mulligan: cfg.mulligan, oppCrep: cfg.oppCrep ?? true });
+  const g = new Game({ decks: cfg.decks, names: ['A', 'B'], agents: [agent, agent], seed: cfg.seed, first: cfg.first, mulligan: cfg.mulligan, oppCrep: cfg.oppCrep ?? true, kickWindows: cfg.kickWindows ?? true });
   let value, shown;
   try {
     const res = await g.run();

@@ -37,9 +37,9 @@ export const SUPPORT_SLOTS = 2;
 
 /**
  * Configuration d'un rapport pour le rejouer : ceux d'avant le mulligan unique ont fait deux mulligans, ceux d'avant
- * la fenêtre du Crépuscule adverse ne la proposaient pas.
+ * la fenêtre du Crépuscule adverse ne la proposaient pas, ceux d'avant les fenêtres après chaque Kick n'en avaient qu'une.
  */
-export const reportConfig = rep => ({ mulligan: 'split', oppCrep: false, ...rep.config });
+export const reportConfig = rep => ({ mulligan: 'split', oppCrep: false, kickWindows: false, ...rep.config });
 
 export class GameOver extends Error {}
 
@@ -48,7 +48,7 @@ const NIGHT_TMP = ['nightAura', 'protected', 'notInControl', 'cannotFight', 'nig
 
 export class Game {
   /** decks : deux objets { id, name, lieu, groupe: [ids], songe: [ids] } */
-  constructor({ decks, names, agents, seed = Date.now(), onUpdate = () => {}, onEvent = () => {}, first = null, trace = false, mulligan = 'joint', oppCrep = true }) {
+  constructor({ decks, names, agents, seed = Date.now(), onUpdate = () => {}, onEvent = () => {}, first = null, trace = false, mulligan = 'joint', oppCrep = true, kickWindows = true }) {
     this.onEvent = onEvent;
     this.traceOn = trace; // suivi de diagnostic (hors journal) : coupé dans les mondes simulés
     this.firstChoice = first;
@@ -57,7 +57,9 @@ export class Game {
     // `mulligan` : 'joint' (Persos et Songe en une seule décision) ; 'split' rejoue les rapports d'avant (deux décisions)
     // `oppCrep` : capacités « Pendant le Crépuscule de votre choix » proposées pendant le Crépuscule adverse ; false
     // rejoue les rapports d'avant
-    this.config = { decks, seed, first, mulligan, oppCrep };
+    // `kickWindows` : une fenêtre de capacités s'ouvre aux deux joueurs après chaque Kick posé ; false rejoue les rapports
+    // d'avant (une seule fenêtre, une fois tous les Kicks posés)
+    this.config = { decks, seed, first, mulligan, oppCrep, kickWindows };
     this.uidSeq = 0;
     this.agents = agents;
     this.onUpdate = onUpdate;
@@ -1086,7 +1088,14 @@ export class Game {
       for (let guard = 0; guard < 40; guard++) {
         const ra = c.sides[att].max - c.sides[att].turns, rb = c.sides[def].max - c.sides[def].turns;
         if (ra <= 0 && rb <= 0) break;
-        if (c.sides[cur].max - c.sides[cur].turns > 0) await this.kickTurn(cur);
+        if (c.sides[cur].max - c.sides[cur].turns > 0) {
+          const posed = c.sides[cur].kicks.length;
+          await this.kickTurn(cur);
+          // Après chaque Kick, une fenêtre s'ouvre aux deux joueurs (l'adversaire d'abord), même à celui qui n'a plus de
+          // Kick à poser. Après le dernier Kick du combat, c'est la fenêtre « Avant le Dénouement » qui la remplace.
+          const more = [att, def].some(q => c.sides[q].max - c.sides[q].turns > 0);
+          if (this.config.kickWindows && c.sides[cur].kicks.length > posed && more) await this.window('combat', [this.other(cur), cur], 'Après le Kick');
+        }
         cur = this.other(cur);
       }
       await this.window('combat', [def, att]);
@@ -1207,7 +1216,7 @@ export class Game {
   }
 
   /** Fenêtre de priorité : les joueurs alternent jusqu'à deux passes consécutives. */
-  async window(name, order) {
+  async window(name, order, title = null) {
     let idx = 0, passes = 0;
     for (let guard = 0; guard < 30 && passes < 2; guard++) {
       const pid = order[idx % 2];
@@ -1215,7 +1224,7 @@ export class Game {
       const acts = FX.actionsFor(this, pid, name);
       if (!acts.length) { passes++; continue; }
       const titles = { combatStart: 'Début du combat', combat: 'Avant le Dénouement', denouement: 'Dénouement', finCombat: 'Fin du combat', aurore: 'Aurore', finNuit: 'Fin de la nuit' };
-      const ans = await this.chooseOption(pid, 'window:' + name, `${titles[name]} : activer une capacité ?`, [
+      const ans = await this.chooseOption(pid, 'window:' + name, `${title ?? titles[name]} : activer une capacité ?`, [
         ...acts.map((x, i) => ({ id: `act:${i}`, label: x.label, card: x.card, lieuIndex: x.lieuIndex, action: true, blocked: x.blocked })), { id: 'pass', label: 'Continuer' }]);
       if (ans === 'pass') { passes++; continue; }
       passes = 0;

@@ -853,6 +853,12 @@ export class Bot {
 
   /** Fenêtre finale : on utilise les boosts pour renverser ou sécuriser le combat. */
   window_combat(g, pid, req) {
+    // Fenêtre après un Kick : seulement les actions « tôt » rentables, comme pendant son tour de pose ; les autres
+    // attendent la fenêtre « Avant le Dénouement », quand tous les Kicks sont connus
+    if (req.title?.startsWith('Après le Kick')) {
+      const early = req.options.filter(o => o.action).find(o => { const v = this.actionValue(g, pid, o); return !v.late && v.gain - v.cost >= 1; });
+      return early ? early.id : 'pass';
+    }
     const m = this.margin(g, pid);
     const acts = req.options.filter(o => o.action).map(o => ({ o, ...this.actionValue(g, pid, o) }));
     const stake = g.aura(g.fighter(1 - pid)) + g.aura(g.fighter(pid));

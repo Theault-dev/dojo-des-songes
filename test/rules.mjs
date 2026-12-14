@@ -173,6 +173,29 @@ for (const counterFirst of [true, false]) {
   assert.equal(fb.zone, counterFirst ? 'reserve' : 'arena', 'second Perso de Roi Fury');
 }
 
+// Pose des Kicks : une fenêtre s'ouvre aux deux joueurs après chaque Kick, même à celui qui n'a plus de Kick à poser ;
+// après le dernier Kick, seule reste la fenêtre « Avant le Dénouement ». Les rapports d'avant (kickWindows: false) n'en ont qu'une.
+for (const kickWindows of [true, false]) {
+  const seen = [];
+  const ag = { ask: async (game, pid, req) => {
+    if (req.kind === 'kickTurn') return (pid === 0 && req.options.find(o => o.card?.id === 'PUNCH')?.id) || 'pass';
+    if (req.kind === 'window:combat' && pid === 1) seen.push(req.title);
+    return req.options.at(-1).id;
+  } };
+  const t = new Game({ decks, names: ['A', 'B'], agents: [ag, ag], seed: 1, first: 0, kickWindows });
+  let uid = 1200;
+  const put = (pid, zone, id) => { const c = { uid: uid++, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} }; t.p(pid)[zone].push(c); return c; };
+  t.s.night = 6;
+  for (const pid of [0, 1]) t.p(pid).hand = [];
+  put(0, 'hand', 'PUNCH'); put(0, 'hand', 'PUNCH');
+  const a = put(0, 'arena', 'ROI_FURY'), b = put(1, 'arena', 'HIKARI1');
+  put(1, 'arena', 'TERRENCE1');
+  await t.runCombat(0, a, b);
+  const after = seen.filter(x => x.startsWith('Après le Kick')).length;
+  assert.equal(after, kickWindows ? 2 : 0, `fenêtres après un Kick (kickWindows ${kickWindows})`);
+  assert.equal(seen.filter(x => x.startsWith('Avant le Dénouement')).length, 1, 'une fenêtre « Avant le Dénouement »');
+}
+
 // Puzzle Village, ability 2: « aucun marqueur sur vos Kicks » counts the non-zero continuous markers too (R68)
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
