@@ -222,6 +222,26 @@ for (const kickWindows of [true, false]) {
   assert.equal(at, 1, 'Hikari activée après le 1er Kick adverse');
 }
 
+// Debordman sous un Fan Boy adverse : il ne peut pas contrer le dégât en s'exilant (capacité qui l'exile)
+for (const watched of [false, true]) {
+  const ag = { ask: async (game, pid, req) => {
+    if (req.kind === 'kickTurn') return (pid === 0 && req.options.find(o => o.card?.id === 'MANDALE_TITAN')?.id) || 'pass';
+    if (req.kind === 'damage') return req.options.find(o => o.dmgId === 'MANDALE_TITAN')?.id ?? 'none';
+    if (req.kind === 'counter') return 'no';
+    return req.options.at(-1).id;
+  } };
+  const t = new Game({ decks, names: ['A', 'B'], agents: [ag, ag], seed: 1, first: 0 });
+  let uid = 1400;
+  const put = (pid, zone, id) => { const c = { uid: uid++, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} }; t.p(pid)[zone].push(c); return c; };
+  t.s.night = 6;
+  for (const pid of [0, 1]) { t.p(pid).hand = []; t.p(pid).reserve = []; }
+  put(0, 'hand', 'MANDALE_TITAN');
+  const roi = put(0, 'arena', 'ROI_FURY'), fb = put(0, 'arena', 'FANBOY'), deb = put(1, 'arena', 'DEBORDMAN');
+  if (watched) fb.tmp.fanboyWatch = [deb.uid];
+  await t.runCombat(0, roi, deb);
+  assert.equal(deb.zone, watched ? 'reserve' : 'exil', watched ? 'sous Fan Boy : Debordman subit le dégât' : 'sans Fan Boy : Debordman s’exile à la place');
+}
+
 // Puzzle Village, ability 2: « aucun marqueur sur vos Kicks » counts the non-zero continuous markers too (R68)
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });

@@ -1274,9 +1274,10 @@ export class Game {
   async damageCountered(w, dmg, target) {
     const l = this.other(w);
     const ev = { kind: 'damage', by: w, label: dmg.label, dmgId: dmg.id, target };
-    // Debordman : contre le dégât et s'exile à la place (obligatoire, une fois par nuit, contrable)
+    // Debordman : contre le dégât et s'exile à la place (obligatoire, une fois par nuit, contrable). S'exiler par sa
+    // capacité : impossible sous un Fan Boy adverse comme sous un Tempo Temperus adverse
     const key = target && this.def(target).sub;
-    if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key) && !this.tempoLocked(target)) {
+    if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key) && !this.selfLocked(target)) {
       // Les Kicks contrent d'abord (Sauvé de justesse) : Debordman ne s'exile que si le dégât passe encore
       if (await this.offerCounter(l, ev, o => this.def(o.card).type === 'K')) return true;
       this.markUsed(l, key);
