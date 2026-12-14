@@ -349,6 +349,33 @@ for (const id of ['MUR_FORCE', 'BATTE']) {
   assert.equal(offered()[0].card, s2);
 }
 
+// Soutiens identiques empilés : c'est l'activation qui retient le nom pour la nuit, pas la défausse (Discord, 2026-12-14).
+// Défaussé par l'adversaire (Couper court) sans avoir servi, celui du dessous s'active ; activé puis défaussé, il est refusé.
+{
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const mk = (pid, cid, uid, zone, extra = {}) => { const c = { uid, id: cid, owner: pid, zone, faceDown: false, markers: [], tmp: {}, ...extra }; t.p(pid)[zone].push(c); return c; };
+  const [roi, toro] = [mk(0, 'ROI_FURY', 1000, 'arena'), mk(1, 'TORO', 1001, 'arena')];
+  const [dessous, dessus] = [mk(0, 'MUR_FORCE', 1002, 'supports', { slot: 0 }), mk(0, 'MUR_FORCE', 1003, 'supports', { slot: 0 })];
+  const side = (pid, f) => ({ pid, fighter: f.uid, kicks: [], max: 2, turns: 0, realPosed: 0, effects: [] });
+  t.s.combat = { attacker: 0, sides: { 0: side(0, roi), 1: side(1, toro) }, restrict: {}, usedCombat: new Set(), stage: 'Fin du combat', final: { 0: 10, 1: 5 } };
+  const ag = { ask: async (g, pid, req) => req.options.at(-1).id };
+  t.agents = [ag, ag];
+  const offered = () => actionsFor(t, 0, 'finCombat').filter(a => a.card?.id === 'MUR_FORCE');
+  t.discard(dessus); // Couper court
+  assert.deepEqual(offered().map(a => a.card), [dessous], 'Mur de force défaussé sans activation : celui du dessous s’active');
+  await offered()[0].run();
+  assert.equal(offered().length, 0, 'un seul Mur de force par nuit');
+
+  const [bas, haut] = [mk(0, 'INDOMPTABLES', 1004, 'supports', { slot: 1 }), mk(0, 'INDOMPTABLES', 1005, 'supports', { slot: 1 })];
+  assert.equal(t.readySupport(0, 'INDOMPTABLES'), haut);
+  t.markSupport(haut); // activée en fin de combat
+  assert.equal(t.readySupport(0, 'INDOMPTABLES'), haut, 'la même Puissance des Indomptables peut se réactiver');
+  t.discard(haut);
+  assert.equal(t.readySupport(0, 'INDOMPTABLES'), null, 'activée puis défaussée : celle du dessous est refusée cette nuit');
+  await t.endOfNight();
+  assert.equal(t.readySupport(0, 'INDOMPTABLES'), bas, 'nuit suivante : celle du dessous s’active');
+}
+
 // Fiesta féline : une fois par phase ; défaussée après avoir pioché, la Fiesta du dessous ne pioche plus cette nuit
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
