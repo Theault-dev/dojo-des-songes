@@ -239,9 +239,9 @@ export function bestOf(stats, fallback) {
  * et renvoie une liste de stats.
  */
 export class ExpertBot extends Bot {
-  constructor({ model = VALUE_MODEL, horizon = 1, knowList = false, budget = { key: 15000, kick: 6000, mid: 2500 }, maxSims = { key: Infinity, kick: Infinity, mid: Infinity }, runner = null, onThink = null, ...rest } = {}) {
+  constructor({ model = VALUE_MODEL, horizon = 1, crepHorizon = 2, knowList = false, budget = { key: 15000, kick: 6000, mid: 2500 }, maxSims = { key: Infinity, kick: Infinity, mid: Infinity }, runner = null, onThink = null, ...rest } = {}) {
     super(rest);
-    Object.assign(this, { knowList, budget, maxSims, onThink, model, horizon });
+    Object.assign(this, { knowList, budget, maxSims, onThink, model, horizon, crepHorizon });
     this.runner = runner ?? (async job => (await search(job)).stats);
   }
 
@@ -254,7 +254,9 @@ export class ExpertBot extends Bot {
     try {
       const stats = await this.runner({
         cfg: g.config, answers: [...g.s.answers], pid, kind: req.kind,
-        budgetMs: this.budget[tier], maxSims: this.maxSims[tier], knowList: this.knowList, model: this.model, horizon: this.horizon,
+        budgetMs: this.budget[tier], maxSims: this.maxSims[tier], knowList: this.knowList, model: this.model,
+        // Au Crépuscule, ce qu'on pose ou fait entrer rapporte surtout la nuit suivante : la recherche regarde 2 nuits plus loin
+        horizon: g.s.phase?.startsWith('Crépuscule') ? this.crepHorizon : this.horizon,
       });
       const pick = bestOf(stats, heuristic);
       const lab = id => r.options.find(o => o.id === id)?.label ?? id;
