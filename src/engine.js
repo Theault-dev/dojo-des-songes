@@ -43,8 +43,8 @@ export const reportConfig = rep => ({ mulligan: 'split', oppCrep: false, ...rep.
 
 export class GameOver extends Error {}
 
-// fanboyWatch : le verrou de Fan Boy tombe en fin de nuit, il faut le relancer au Crépuscule suivant
-const NIGHT_TMP = ['nightAura', 'protected', 'notInControl', 'cannotFight', 'nightKw', 'nightInciblable', 'auraZero', 'ownLocked', 'fanboyWatch'];
+// fanboyWatch n'en fait pas partie : le verrou de Fan Boy tient jusqu'au prochain Crépuscule de son joueur (crepuscule)
+const NIGHT_TMP = ['nightAura', 'protected', 'notInControl', 'cannotFight', 'nightKw', 'nightInciblable', 'auraZero', 'ownLocked'];
 
 export class Game {
   /** decks : deux objets { id, name, lieu, groupe: [ids], songe: [ids] } */
@@ -851,6 +851,9 @@ export class Game {
     this.s.phase = `Crépuscule — ${p.name}`;
     this.log(`── Crépuscule — ${p.name}`);
     this.s.active = pid;
+    // Fan Boy : « jusqu'à votre prochain Crépuscule ». Le verrou posé la nuit précédente tombe ici, pas en fin de nuit :
+    // la cible y reste soumise pendant le Crépuscule adverse qui précède, si l'adversaire joue avant.
+    for (const c of [...p.arena, ...p.reserve]) if (c.id === 'FANBOY') delete c.tmp.fanboyWatch;
 
     const flip = () => {
       for (const c of [...p.arena, ...p.reserve, ...p.supports]) {

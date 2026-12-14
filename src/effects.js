@@ -347,7 +347,7 @@ export const PERSO_ACTIONS = {
     run: async (g, pid, c) => g.activate(pid, c, 'La corde autour du cou', async () => {
       const t = await g.target(pid, fanboyCands(g, pid), 'Perso adverse à surveiller');
       if (t) {
-        // Le verrou tient tant que ce Fan Boy reste visible, jusqu'à la fin de la nuit (NIGHT_TMP) ; il suit la cible
+        // Le verrou tient tant que ce Fan Boy reste visible, jusqu'au prochain Crépuscule de son joueur ; il suit la cible
         // d'une zone à l'autre (Réserve → Arène). Entrer dans l'Arène n'est pas un renvoi : la cible le peut toujours.
         c.tmp.fanboyWatch = [...(c.tmp.fanboyWatch ?? []), t.uid];
         g.log(`${g.label(t)} ne peut plus se renvoyer, s’exiler ni se retourner par sa capacité.`, pid);

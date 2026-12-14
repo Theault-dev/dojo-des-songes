@@ -240,7 +240,8 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   assert.ok(SUPPORT_ACTIONS.MALICE.blocked(t, 0), 'Sacha (Aura 3) ne l’est pas face à une Aura 1');
 }
 
-// Fan Boy : le verrou tient tant que ce Fan Boy est visible, et seulement jusqu'à la fin de la nuit (il faut le relancer au Crépuscule suivant)
+// Fan Boy : le verrou tient tant que ce Fan Boy est visible, jusqu'au prochain Crépuscule de son joueur (il faut alors le relancer) :
+// la cible reste verrouillée pendant le Crépuscule adverse qui précède
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
   const card = (pid, id, uid) => { const c = { uid, id, owner: pid, zone: 'arena', faceDown: false, markers: [], tmp: {} }; t.p(pid).arena.push(c); return c; };
@@ -254,8 +255,12 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   fb.faceDown = false;
   assert.ok(t.fanboyLocked(locki), 'Fan Boy de nouveau visible, même nuit : verrou');
   await t.endOfNight();
-  assert.ok(!t.fanboyLocked(locki), 'fin de la nuit : le verrou tombe');
+  assert.ok(t.fanboyLocked(locki), 'fin de la nuit : le verrou tient encore');
   t.s.night = 2;
+  await t.crepuscule(1);
+  assert.ok(t.fanboyLocked(locki), 'Crépuscule adverse joué avant : toujours surveillé');
+  await t.crepuscule(0);
+  assert.ok(!t.fanboyLocked(locki), 'prochain Crépuscule de Fan Boy : le verrou tombe');
   await PERSO_ACTIONS.FANBOY.run(t, 0, fb);
   assert.ok(t.fanboyLocked(locki), 'relancé au Crépuscule suivant : de nouveau surveillé');
   t.put(fb, 'groupe');
@@ -283,7 +288,7 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   t.toReserve(sacha, 0);
   assert.ok(t.fanboyLocked(sacha), 'et de nouveau dans la Réserve');
   await t.endOfNight();
-  assert.ok(!t.fanboyLocked(sacha), 'fin de la nuit : le verrou tombe');
+  assert.ok(t.fanboyLocked(sacha), 'fin de la nuit : le verrou tient jusqu’au prochain Crépuscule de Fan Boy');
 }
 
 // Fan Boy redirigé par Huam sur un Perso de son propre camp : le verrou tient aussi
