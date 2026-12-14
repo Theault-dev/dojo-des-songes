@@ -1244,33 +1244,43 @@ export class Game {
     const target = this.fighter(l);
     const targetAura = target ? this.aura(target) : 0;
     c.targetAura = targetAura;
+    if (!await this.damageCountered(w, dmg, target)) {
+      this.emit('damage', { w, label: dmg.label });
+      await dmg.apply(target);
+      await this.flush();
+    }
+    // Roi Fury : le même dégât frappe un autre Perso adverse. Règle 17 : « Si l'un des dégâts est contré, l'autre ne
+    // l'est pas » : le second se joue même si le premier a été contré, et se contre à part.
+    if (c.sides[w].roiFury && dmg.again) {
+      const others = this.visibleArena(l).filter(x => x !== target && this.aura(x) <= targetAura);
+      const t2 = await this.chooseCard(l, 'roiFury', 'Roi Fury : choisissez le Perso qui subit le même dégât', others);
+      if (t2) {
+        this.log(`Roi Fury : ${this.label(t2)} subit aussi le dégât.`, w);
+        if (!await this.damageCountered(w, dmg, t2)) { await dmg.again(t2); await this.flush(); }
+      }
+    }
+  }
+
+  /** Fenêtre de contre d'un dégât infligé par `w` à `target` (Debordman, Sauvé de justesse…). Vrai s'il est contré. */
+  async damageCountered(w, dmg, target) {
+    const l = this.other(w);
     const ev = { kind: 'damage', by: w, label: dmg.label, dmgId: dmg.id, target };
     // Debordman : contre le dégât et s'exile à la place (obligatoire, une fois par nuit, contrable)
     const key = target && this.def(target).sub;
     if (target?.id === 'DEBORDMAN' && this.persoCanAct(target) && !this.usedTonight(l, key) && !this.tempoLocked(target)) {
       // Les Kicks contrent d'abord (Sauvé de justesse) : Debordman ne s'exile que si le dégât passe encore
-      if (await this.offerCounter(l, ev, o => this.def(o.card).type === 'K')) return;
+      if (await this.offerCounter(l, ev, o => this.def(o.card).type === 'K')) return true;
       this.markUsed(l, key);
       this.log('Debordman contre le dégât.', l);
       const label = this.label(target);
       if (!await this.offerCounter(w, { kind: 'capacity', by: l, source: target, label, counters: ev })) {
         this.exile(target, null);
         await this.flush();
-        return;
+        return true;
       }
       this.log(`${label} est contré.`, l);
     }
-    const countered = await this.offerCounter(l, ev);
-    if (countered) return;
-    this.emit('damage', { w, label: dmg.label });
-    await dmg.apply(target);
-    await this.flush();
-    // Roi Fury : le même dégât frappe un autre Perso adverse
-    if (c.sides[w].roiFury && dmg.again) {
-      const others = this.visibleArena(l).filter(x => x !== target && this.aura(x) <= targetAura);
-      const t2 = await this.chooseCard(l, 'roiFury', 'Roi Fury : choisissez le Perso qui subit le même dégât', others);
-      if (t2) { this.log(`Roi Fury : ${this.label(t2)} subit aussi le dégât.`, w); await dmg.again(t2); await this.flush(); }
-    }
+    return this.offerCounter(l, ev);
   }
 
   // ── Aurore & fin de nuit ──────────────────────────────────

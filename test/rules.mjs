@@ -145,6 +145,34 @@ for (const id of ['MEGA_MANDALE', 'MANDALE_TITAN']) {
   }
 }
 
+// Roi Fury, règle 17 : « Si l'un des dégâts est contré, l'autre ne l'est pas. » Mandale titanesque contrée sur le
+// combattant (Riba s'exile) : le second Perso la subit quand même ; contrée sur le second, le combattant la subit
+for (const counterFirst of [true, false]) {
+  let counters = 0;
+  const ag = { ask: async (game, pid, req) => {
+    if (req.kind === 'kickTurn') { game.side(0).roiFury = true; return req.options.find(o => o.card?.id === 'MANDALE_TITAN')?.id ?? 'pass'; }
+    if (req.kind === 'damage') return req.options.find(o => o.dmgId === 'MANDALE_TITAN')?.id ?? 'none';
+    if (req.kind === 'roiFury') return req.options.find(o => o.card?.id === 'FANBOY').id;
+    if (req.kind === 'counter') {
+      counters++;
+      const riba = req.options.find(o => o.label.startsWith('Riba'));
+      return riba && counters === (counterFirst ? 1 : 2) ? riba.id : 'no';
+    }
+    return req.options.at(-1).id;
+  } };
+  const t = new Game({ decks, names: ['A', 'B'], agents: [ag, ag], seed: 1, first: 0 });
+  let uid = 1100;
+  const put = (pid, zone, id) => { const c = { uid: uid++, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} }; t.p(pid)[zone].push(c); return c; };
+  t.s.night = 6;
+  for (const pid of [0, 1]) { t.p(pid).hand = []; t.p(pid).reserve = []; }
+  put(0, 'hand', 'MANDALE_TITAN');
+  const a = put(0, 'arena', 'ROI_FURY'), b = put(1, 'arena', 'HIKARI1'), fb = put(1, 'arena', 'FANBOY'), riba = put(1, 'arena', 'RIBA');
+  await t.runCombat(0, a, b);
+  assert.equal(riba.zone, 'exil', `Riba contre un des deux dégâts (${counterFirst ? 'le premier' : 'le second'})`);
+  assert.equal(b.zone, counterFirst ? 'arena' : 'reserve', 'combattant');
+  assert.equal(fb.zone, counterFirst ? 'reserve' : 'arena', 'second Perso de Roi Fury');
+}
+
 // Puzzle Village, ability 2: « aucun marqueur sur vos Kicks » counts the non-zero continuous markers too (R68)
 {
   const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
