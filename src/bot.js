@@ -27,12 +27,15 @@ const SWEEP_WEIGHT = 0.3;
 /** Entry sets the Expert search compares (the heuristic one first). */
 const ENTRY_CHOICES = 4;
 /** Persos that leave or flip themselves outside of PERSO_ACTIONS (counters, Jung): Fan Boy blocks them too. */
-const SELF_MOVE_COUNTERS = new Set(['LOCKI', 'NEIL2', 'RIBA', 'BIBI', 'ELVIS', 'ALANA_HUAM', 'JUNG']);
+const SELF_MOVE_COUNTERS = new Set(['LOCKI', 'NEIL2', 'RIBA', 'BIBI', 'ELVIS', 'ALANA_HUAM', 'JUNG', 'DEBORDMAN']);
 /** Kicks whose ability is worth something even in a lost fight (Fame, Hand, Soutiens, Réserve, next nights). */
 const LASTING_COMBOS = new Set(['CHARLY2', 'TORO', 'ROI_FURY', 'JERZEY2', 'INNA', 'MAGOSS', 'TERRENCE2', 'TERRENCE3', 'EVE3', 'AKIM']);
 const LASTING_KICKS = new Set(['PAS_VU_VENIR', 'BLESSURE', 'KANINE', 'MOUSTIK', 'DANSE_VENTS', 'ENVOL', 'COUPER_COURT', 'PLAN', 'FUITE', 'SAUVE', 'ELECTRO_CHOC', 'PARTAGE', 'NEGOCIATION']);
 /** Abilities whose effect on a fight has no simple public bound: extra slot, Ranks, keywords, markers, Hand. */
 const UNBOUNDED_ACTS = new Set(['ISAAK1', 'FLAM2', 'DANSE_KILL', 'FUKMI', 'MANIAC1', 'CHARLY3']);
+/** `pid` a la carte `id` dans son Groupe, sa Réserve ou l'Arène. */
+const hasCard = (g, pid, id) => { const p = g.p(pid); return [...p.groupe, ...p.reserve, ...p.arena].some(c => c.id === id); };
+
 /** Écart sous la valeur moyenne du Songe en dessous duquel une carte est remise au mulligan. */
 const MULL_MARGIN = 0.5;
 /** Persos that become inciblable for good when they enter the Arena. */
@@ -86,6 +89,8 @@ export class Bot {
   cardValue(g, c) {
     const d = g.def(c);
     if (d.type === 'P') return d.aura * 1.5 + (d.combo ? 1 : 0);
+    // Malice et Angélito avec Sacha : la défense contre les gros Persos adverses, à garder au mulligan
+    if ((d.id === 'MALICE' || d.id === 'ANGELITO') && hasCard(g, c.owner, 'SACHA')) return 4;
     if (d.type === 'S') return (SUPPORT_PRIORITY[d.id] ?? 3) / 2;
     if (c.zone === 'kicks') return g.kickForce(c);
     return d.force + (d.abType === 'DÉGÂT' ? 1.5 : 0) + (d.rang === '★' ? 0.5 : 0) + (d.id === 'PAS_VU_VENIR' ? 1.5 : 0) + (d.id === 'FORCE_ENFOUIE' ? 1.5 : 0);
@@ -474,11 +479,13 @@ export class Bot {
 
   supportPick(g, pid) {
     const vis = new Set(g.supportStacks(pid).map(s => s[s.length - 1].id));
-    const hasSacha = [...g.p(pid).arena, ...g.p(pid).reserve].some(c => c.id === 'SACHA');
+    const hasSacha = [...g.p(pid).arena, ...g.p(pid).reserve, ...g.p(pid).groupe].some(c => c.id === 'SACHA');
     const cands = g.p(pid).hand.filter(c => g.def(c).type === 'S' && !(c.id === 'ANGELITO' && !hasSacha));
     const uniq = [...new Map(cands.map(c => [c.id, c])).values()];
-    // Un Soutien déjà en jeu s'empile : utile mais moins prioritaire qu'un nouveau Soutien
-    const prio = c => (SUPPORT_PRIORITY[c.id] ?? 3) - (vis.has(c.id) ? 4 : 0);
+    // Un Soutien déjà en jeu s'empile : utile mais moins prioritaire qu'un nouveau Soutien. Sauf Malice et Angélito
+    // avec Sacha : chaque exemplaire empilé, c'est une nuit de plus où l'attaque d'un gros Perso adverse est détournée
+    const sachaDefense = c => hasSacha && (c.id === 'MALICE' || c.id === 'ANGELITO');
+    const prio = c => (sachaDefense(c) ? 6 : SUPPORT_PRIORITY[c.id] ?? 3) - (vis.has(c.id) ? (sachaDefense(c) ? 1 : 4) : 0);
     // Au-delà de 2 Soutiens différents, un nouveau recouvre un ancien : on n'en pose que s'il vaut mieux
     const picked = [], names = new Set(vis);
     for (const c of uniq.filter(c => prio(c) > 0).sort((a, b) => prio(b) - prio(a))) {
@@ -508,6 +515,11 @@ export class Bot {
       if (set.some((a, i) => set.some((b, j) => i < j && sharesName(g.def(a), g.def(b))))) continue;
       let v = this.denialGain(g, pid, set, night);
       for (const c of set) v += this.entryGain(g, pid, c, night);
+      // Austin (Mojo) : entré, il s'exile pour faire entrer tout de suite un Perso de la Réserve d'Aura nuit + 1
+      if (set.some(c => c.id === 'AUSTIN')) {
+        const pulled = p.reserve.filter(c => !set.includes(c) && !c.faceDown && g.aura(c) === night + 1 && g.aura(c) >= 3);
+        if (pulled.length) v += Math.max(...pulled.map(c => this.entryGain(g, pid, c, night)));
+      }
       if (v > 0) sets.push({ set, v });
     }
     return { cands, sets: sets.sort((a, b) => b.v - a.v) };
@@ -880,6 +892,9 @@ export class Bot {
     return a && m <= 0 && m >= -1 ? a.id : 'pass';
   }
   window_combatStart(g, pid, req) {
+    // Malice et Angélito servent en défense : en attaque, on a déjà choisi son combattant et la cible. Gardés, ils
+    // détournent l'attaque d'un gros Perso adverse (Titans) sur Sacha contre le plus faible Perso adverse.
+    if (g.s.combat?.attacker === pid) return 'pass';
     const ang = req.options.find(o => o.card?.id === 'ANGELITO');
     if (ang) return ang.id;
     const mal = req.options.find(o => o.card?.id === 'MALICE');

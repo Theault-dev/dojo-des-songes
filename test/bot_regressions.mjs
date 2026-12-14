@@ -560,6 +560,18 @@ TESTS['C3b: Malice brings Sacha in when Angélito follows, and Angélito picks t
   g.s.combat.sides[0].fighter = dolche.uid;
   g.p(0).supports = [malice];
   assert.notEqual(await start(), 'act:0', 'without Angélito, no swap for a weaker Sacha');
+  // In attack the fighter and the target are already chosen: Malice and Angélito are kept for the defense
+  g.p(0).supports = [malice, ang];
+  g.s.combat.attacker = 0;
+  assert.equal(await start(), 'pass', 'attacking: Malice kept');
+  g.s.combat.sides[0].fighter = sacha.uid;
+  const angStart = { kind: 'window:combatStart', title: '', min: 1, max: 1, options: [{ id: 'act:0', label: 'Angélito', card: ang, action: true }, { id: 'pass', label: 'Continuer' }] };
+  assert.equal(await new Bot().ask(g, 0, angStart), 'pass', 'attacking: Angélito kept');
+  g.s.combat.attacker = 1;
+  assert.equal(await new Bot().ask(g, 0, angStart), 'act:0', 'defending: Angélito');
+  // A second Malice or Angélito is stacked: one more night of defense
+  const [m2] = add(0, 'hand', 'MALICE');
+  assert.ok(new Bot().supportPick(g, 0).includes(m2), 'a second Malice is posed on the first');
 };
 
 // ── C4: Isaak's Téléportation at Crépuscule ──────────────────
