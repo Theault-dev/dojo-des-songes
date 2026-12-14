@@ -173,13 +173,14 @@ for (const counterFirst of [true, false]) {
   assert.equal(fb.zone, counterFirst ? 'reserve' : 'arena', 'second Perso de Roi Fury');
 }
 
-// Pose des Kicks : une fenêtre s'ouvre aux deux joueurs après chaque Kick, même à celui qui n'a plus de Kick à poser ;
-// après le dernier Kick, seule reste la fenêtre « Avant le Dénouement ». Les rapports d'avant (kickWindows: false) n'en ont qu'une.
+// Pose des Kicks : une fenêtre s'ouvre aux deux joueurs après chaque Kick posé et chaque passe, même à celui qui n'a plus
+// de Kick à poser ; après le dernier tour de pose, seule reste « Avant le Dénouement ». Les rapports d'avant
+// (kickWindows: false) n'en ont qu'une.
 for (const kickWindows of [true, false]) {
   const seen = [];
   const ag = { ask: async (game, pid, req) => {
     if (req.kind === 'kickTurn') return (pid === 0 && req.options.find(o => o.card?.id === 'PUNCH')?.id) || 'pass';
-    if (req.kind === 'window:combat' && pid === 1) seen.push(req.title);
+    if (req.kind === 'window:combat' && pid === 1) seen.push(req.title.split(' :')[0]);
     return req.options.at(-1).id;
   } };
   const t = new Game({ decks, names: ['A', 'B'], agents: [ag, ag], seed: 1, first: 0, kickWindows });
@@ -191,9 +192,34 @@ for (const kickWindows of [true, false]) {
   const a = put(0, 'arena', 'ROI_FURY'), b = put(1, 'arena', 'HIKARI1');
   put(1, 'arena', 'TERRENCE1');
   await t.runCombat(0, a, b);
-  const after = seen.filter(x => x.startsWith('Après le Kick')).length;
-  assert.equal(after, kickWindows ? 2 : 0, `fenêtres après un Kick (kickWindows ${kickWindows})`);
-  assert.equal(seen.filter(x => x.startsWith('Avant le Dénouement')).length, 1, 'une fenêtre « Avant le Dénouement »');
+  // A : Kick, (B passe), Kick, passe, passe (dernier tour) ; B : sa seule passe
+  assert.deepEqual(seen, kickWindows ? ['Après le Kick', 'Après la passe', 'Après le Kick', 'Après la passe', 'Avant le Dénouement'] : ['Avant le Dénouement'],
+    `fenêtres vues par B (kickWindows ${kickWindows})`);
+}
+
+// Je n'ai plus de Kick à poser, mon adversaire en pose 3 à la suite : j'active Hikari (Shooting star) dès son 1er Kick
+{
+  let at = null;
+  const t = new Game({ decks, names: ['A', 'B'], agents: [null, null], seed: 1, first: 0 });
+  const ag = { ask: async (game, pid, req) => {
+    if (req.kind === 'kickTurn') return req.options.find(o => o.card && !o.action)?.id ?? 'pass';
+    if (req.kind === 'window:combat' && pid === 1) {
+      const h = req.options.find(o => o.card?.id === 'HIKARI1' && !o.blocked);
+      if (h) { at = game.ownKicks(0).length; return h.id; }
+    }
+    return req.options.at(-1).id;
+  } };
+  t.agents = [ag, ag];
+  let uid = 1300;
+  const put = (pid, zone, id) => { const c = { uid: uid++, id, owner: pid, zone, faceDown: false, markers: [], tmp: {} }; t.p(pid)[zone].push(c); return c; };
+  t.s.night = 6;
+  for (const pid of [0, 1]) t.p(pid).hand = [];
+  put(1, 'hand', 'PREMIERE_FLAMME');
+  for (let i = 0; i < 3; i++) put(0, 'hand', 'PUNCH');
+  const hikari = put(1, 'arena', 'HIKARI1'), roi = put(0, 'arena', 'ROI_FURY');
+  await t.runCombat(1, hikari, roi); // B attaque : il pose son seul Kick (★), puis A pose ses 3 Kicks à la suite
+  assert.equal(t.s.log.filter(l => /^A pose Punch/.test(l.text)).length, 3, 'A pose ses 3 Kicks');
+  assert.equal(at, 1, 'Hikari activée après le 1er Kick adverse');
 }
 
 // Puzzle Village, ability 2: « aucun marqueur sur vos Kicks » counts the non-zero continuous markers too (R68)

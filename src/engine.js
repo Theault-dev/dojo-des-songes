@@ -1089,12 +1089,11 @@ export class Game {
         const ra = c.sides[att].max - c.sides[att].turns, rb = c.sides[def].max - c.sides[def].turns;
         if (ra <= 0 && rb <= 0) break;
         if (c.sides[cur].max - c.sides[cur].turns > 0) {
-          const posed = c.sides[cur].kicks.length;
-          await this.kickTurn(cur);
-          // Après chaque Kick, une fenêtre s'ouvre aux deux joueurs (l'adversaire d'abord), même à celui qui n'a plus de
-          // Kick à poser. Après le dernier Kick du combat, c'est la fenêtre « Avant le Dénouement » qui la remplace.
+          const passed = await this.kickTurn(cur);
+          // Après chaque Kick posé ou chaque passe, une fenêtre s'ouvre aux deux joueurs (l'adversaire d'abord), même à
+          // celui qui n'a plus de Kick à poser. Après le dernier tour de pose, « Avant le Dénouement » la remplace.
           const more = [att, def].some(q => c.sides[q].max - c.sides[q].turns > 0);
-          if (this.config.kickWindows && c.sides[cur].kicks.length > posed && more) await this.window('combat', [this.other(cur), cur], 'Après le Kick');
+          if (this.config.kickWindows && more) await this.window('combat', [this.other(cur), cur], passed ? 'Après la passe' : 'Après le Kick');
         }
         cur = this.other(cur);
       }
@@ -1155,13 +1154,14 @@ export class Game {
         { id: 'pass', label: 'Je passe' },
       ];
       const ans = await this.chooseOption(pid, 'kickTurn', `Posez un Kick (${left} restant${left > 1 ? 's' : ''})`, opts);
-      if (ans === 'pass') { sd.turns++; this.log(`${p.name} passe.`, pid); return; }
+      if (ans === 'pass') { sd.turns++; this.log(`${p.name} passe.`, pid); return true; }
       if (ans.startsWith('act:')) { await acts[+ans.slice(4)].run(); continue; }
       const k = kicks.find(x => `kick:${x.uid}` === ans);
       sd.turns++;
       await this.poseKick(pid, k);
-      return;
+      return false;
     }
+    return true;
   }
 
   /**
